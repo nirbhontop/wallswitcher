@@ -1,9 +1,9 @@
-; wallo 2.0.0 installer (Inno Setup 6/7)
+; wallo 2.1.0 installer (Inno Setup 6/7)
 ; Build: ISCC.exe installer\wallo.iss
 ; Output: installer.exe in the repository root
 
 #define AppName "wallo"
-#define AppVersion "2.0.0"
+#define AppVersion "2.1.0"
 #define AppPublisher "nirbhontop"
 #define AppURL "https://github.com/nirbhontop/wallswitcher"
 
@@ -33,7 +33,10 @@ SetupLogging=yes
 UninstallDisplayIcon={app}\wallo.exe
 UninstallDisplayName={#AppName} {#AppVersion}
 LicenseFile=..\LICENSE
-VersionInfoVersion=2.0.0.0
+SetupIconFile=..\assets\wallo.ico
+CloseApplications=yes
+CloseApplicationsFilter=wallo.exe
+VersionInfoVersion=2.1.0.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription=wallo {#AppVersion} installer
 VersionInfoProductName={#AppName}
@@ -44,7 +47,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startup"; Description: "Start the wallo daemon with Windows (hotkey + auto-rotate)"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "startup"; Description: "Start wallo with Windows (tray icon, hotkey, auto-rotate)"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
 Source: "..\target\release\wallo.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -64,7 +67,10 @@ Name: "{autodesktop}\wallo"; Filename: "{app}\wallo.exe"; WorkingDir: "{app}"; T
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "wallo"; ValueData: """{app}\wallo.exe"" --daemon --interval 1800"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
-Filename: "{app}\wallo.exe"; Description: "Launch wallo"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\wallo.exe"; Description: "Launch wallo (tray icon + gallery)"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM wallo.exe /F"; Flags: runhidden skipifdoesntexist; RunOnceId: "StopWallpaper"
 
 [UninstallDelete]
 Type: files; Name: "{app}\settings.json"

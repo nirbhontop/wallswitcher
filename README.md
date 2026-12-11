@@ -39,7 +39,7 @@ it. Per-user install (no UAC), Start Menu entry, optional desktop icon, optional
 startup daemon, and two sample wallpapers so the first launch has something to
 show.
 
-**Portable** — grab `wallo-v2.0.0-windows-x64.zip` from Releases, extract
+**Portable** — grab `wallo-v2.1.0-windows-x64.zip` from Releases, extract
 anywhere, and run `wallo.exe`. Keep `settings.json` next to the exe if you want
 portable state.
 
@@ -50,9 +50,9 @@ cargo build --release
 .\target\release\wallo.exe
 ```
 
-A bare launch opens the gallery once and stays resident in the background, so
-`ctrl+alt+g` keeps toggling the gallery afterwards. There is no tray icon by
-design.
+A bare launch opens the gallery once, drops a tray icon in the notification area,
+and stays resident in the background, so `ctrl+alt+g` keeps toggling the gallery
+afterwards.
 
 ### Build the installer
 
@@ -107,7 +107,7 @@ wallo --daemon --interval 900
 wallo --next
 ```
 
-## Hotkey and autostart
+## Hotkey, tray, and autostart
 
 `wallo` (bare) and `wallo --daemon` both register:
 
@@ -116,6 +116,17 @@ wallo --next
 It toggles the gallery from anywhere. The daemon launches the gallery with no
 console window and passes its foreground right along, so the picker takes
 keyboard focus even when another app owned it.
+
+The same daemon owns the tray icon:
+
+| Input | Action |
+| --- | --- |
+| Double-click or single click | Toggle the gallery |
+| Right-click | Menu: Open gallery, Next wallpaper, Open wallpaper folder, Quit |
+
+Hidden icons live in the Windows overflow flyout, so pin the `w` icon to the
+taskbar if you want it always visible. Quitting from the menu unregisters the
+hotkey and exits cleanly.
 
 To start with Windows, drop a shortcut to the following into `shell:startup`:
 
@@ -162,7 +173,8 @@ wallo
   wallpaper  per-monitor cover compose, BMP frame cache, SystemParametersInfoW
   picker     layered-window cover-flow compositor
   thumb      thumbnail decode, card sprite bake, disk cache
-  daemon     global hotkeys + rotation loop
+  daemon     global hotkey + tray icon + rotation loop
+  tray       Shell_NotifyIcon wrapper, context menu, icon loading
   win32      hand-rolled user32/gdi32/advapi32/winmm bindings
 ```
 
@@ -215,6 +227,7 @@ Stale generations are pruned on startup. A crash log lands in
 
 ```text
 src/          current Rust implementation
+assets/       app icon and Windows resource script
 installer/    Inno Setup script and sample wallpapers
 docs/         screenshots and release notes
 legacy/       previous Python + Tkinter build, kept for reference
@@ -225,8 +238,8 @@ downloads/    default portable library (contents not versioned)
 
 - **"no images found"** — point `--folder` at a folder with supported images, or
   add some to `downloads/`.
-- **Hotkeys do nothing** — another app owns the combo. The daemon reports which
-  registration failed; both combos are global and exclusive.
+- **Hotkey does nothing** — another app owns the combo. The daemon falls back to
+  opening the gallery once; `ctrl+alt+g` is global and exclusive.
 - **Gallery opens without focus** — start it through the daemon (bare `wallo` or
   `--daemon`), which passes foreground rights to the child.
 - **Startup errors** — run the debug build or a console build so `eprintln!`

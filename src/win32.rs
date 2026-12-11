@@ -160,6 +160,12 @@ pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
 pub const WM_HOTKEY: u32 = 0x0312;
 pub const WM_QUIT: u32 = 0x0012;
+pub const WM_LBUTTONUP: u32 = 0x0202;
+pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
+pub const WM_RBUTTONUP: u32 = 0x0205;
+pub const WM_CONTEXTMENU: u32 = 0x007B;
+pub const WM_APP: u32 = 0x8000;
+pub const ERROR_ALREADY_EXISTS: u32 = 183;
 
 pub const PM_REMOVE: u32 = 0x0001;
 pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
@@ -573,6 +579,7 @@ extern "system" {
     pub fn BringWindowToTop(hwnd: HWND) -> i32;
     pub fn SetActiveWindow(hwnd: HWND) -> HWND;
     pub fn AllowSetForegroundWindow(pid: u32) -> i32;
+    pub fn RegisterWindowMessageW(name: *const u16) -> u32;
 }
 
 #[link(name = "gdi32")]
@@ -658,4 +665,6 @@ extern "system" {
     pub fn SetThreadPriority(thread: isize, priority: i32) -> i32;
     pub fn QueryPerformanceCounter(out: *mut i64) -> i32;
     pub fn QueryPerformanceFrequency(out: *mut i64) -> i32;
+    pub fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> isize;
+    pub fn CloseHandle(handle: isize) -> i32;
 }

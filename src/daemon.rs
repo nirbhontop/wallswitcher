@@ -1,19 +1,65 @@
 use crate::win32::*;
-use crate::{config::Ctx, library, wallpaper};
+use crate::{config::Ctx, library, tray, wallpaper};
 use anyhow::{anyhow, Result};
 use std::mem::zeroed;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const WM_TOGGLE: u32 = WM_APP + 2;
 
 struct DState {
     ctx: Ctx,
     busy: bool,
+    tray: tray::Tray,
+    taskbar_created: u32,
+}
+
+struct Mutex(isize);
+
+impl Drop for Mutex {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+enum Claim {
+    First(Mutex),
+    Running(HWND),
+}
+
+/// One daemon per session: the second launch just wakes the first one.
+fn claim() -> Claim {
+    unsafe {
+        let name = wide("Local\\wallo-daemon");
+        let handle = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
+        if handle != 0 && GetLastError() == ERROR_ALREADY_EXISTS {
+            CloseHandle(handle);
+            let class = wide("wallo_daemon");
+            let title = wide("wallo daemon");
+            let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
+            return Claim::Running(hwnd);
+        }
+        Claim::First(Mutex(handle))
+    }
 }
 
 pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
     unsafe {
+        let _mutex = match claim() {
+            Claim::Running(hwnd) => {
+                if hwnd != 0 {
+                    let _ = PostMessageW(hwnd, WM_TOGGLE, 0, 0);
+                }
+                return Ok(());
+            }
+            Claim::First(mutex) => mutex,
+        };
+
         register_class("wallo_daemon", wndproc);
         let class = wide("wallo_daemon");
         let title = wide("wallo daemon");
@@ -42,7 +88,13 @@ pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
             return Ok(());
         }
 
-        let state = Box::into_raw(Box::new(DState { ctx, busy: false }));
+        let taskbar = wide("TaskbarCreated");
+        let state = Box::into_raw(Box::new(DState {
+            ctx,
+            busy: false,
+            tray: tray::Tray::install(hwnd),
+            taskbar_created: RegisterWindowMessageW(taskbar.as_ptr()),
+        }));
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize);
 
         let interval = (*state).ctx.settings.interval;
@@ -55,7 +107,7 @@ pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
         }
 
         eprintln!(
-            "wallo daemon: ctrl+alt+g toggles the gallery{}",
+            "wallo daemon: ctrl+alt+g toggles the gallery, tray icon in the notification area{}",
             if interval > 0 {
                 format!(", rotating every {interval}s")
             } else {
@@ -73,10 +125,11 @@ pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
         KillTimer(hwnd, 2);
         let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DState;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-        DestroyWindow(hwnd);
         if !ptr.is_null() {
+            (*ptr).tray.remove();
             drop(Box::from_raw(ptr));
         }
+        DestroyWindow(hwnd);
     }
     Ok(())
 }
@@ -131,19 +184,54 @@ fn rotate(st: &mut DState) {
     st.busy = false;
 }
 
+unsafe fn on_tray(hwnd: HWND, st: &mut DState, event: u32) {
+    match event {
+        WM_RBUTTONUP | WM_CONTEXTMENU => {
+            let folder = st.ctx.folder();
+            match tray::menu(hwnd) {
+                tray::MENU_GALLERY => toggle_picker(st),
+                tray::MENU_NEXT => rotate(st),
+                tray::MENU_FOLDER => tray::open_folder(&folder),
+                tray::MENU_QUIT => {
+                    DestroyWindow(hwnd);
+                }
+                _ => {}
+            }
+        }
+        WM_LBUTTONUP | WM_LBUTTONDBLCLK => toggle_picker(st),
+        _ => {}
+    }
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DState;
+    if !ptr.is_null() && msg == (*ptr).taskbar_created && msg != 0 {
+        // Explorer restarted; the shell dropped every icon, so re-register.
+        (*ptr).tray.add();
+        return 0;
+    }
     match msg {
         WM_HOTKEY => {
-            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DState;
             if !ptr.is_null() && wp == 3 {
                 toggle_picker(&*ptr);
             }
             0
         }
         WM_TIMER => {
-            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DState;
             if !ptr.is_null() && wp == 2 {
                 rotate(&mut *ptr);
+            }
+            0
+        }
+        WM_TOGGLE => {
+            if !ptr.is_null() {
+                toggle_picker(&*ptr);
+            }
+            0
+        }
+        tray::WM_TRAY => {
+            if !ptr.is_null() {
+                on_tray(hwnd, &mut *ptr, (lp as usize & 0xFFFF) as u32);
             }
             0
         }

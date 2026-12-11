@@ -5,6 +5,7 @@ mod daemon;
 mod library;
 mod picker;
 mod thumb;
+mod tray;
 mod wallpaper;
 mod win32;
 
