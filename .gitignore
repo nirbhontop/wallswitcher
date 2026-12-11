@@ -1,0 +1,22 @@
+# build output
+/target
+*.bmp
+*.pdb
+
+# local state (per-machine paths and last wallpaper)
+/settings.json
+settings.json.tmp
+/legacy/settings.json
+
+# personal wallpaper library; keep the folder, ignore the images
+/downloads/*
+!/downloads/.gitkeep
+
+# editor / OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# local release packaging
+/dist

@@ -1,0 +1,664 @@
+#![allow(
+    non_snake_case,
+    non_camel_case_types,
+    dead_code,
+    clippy::upper_case_acronyms
+)]
+
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
+use std::ptr::null_mut;
+
+pub type HWND = isize;
+pub type HDC = isize;
+pub type HBITMAP = isize;
+pub type HGDIOBJ = isize;
+pub type HFONT = isize;
+pub type HBRUSH = isize;
+pub type HRGN = isize;
+pub type HMONITOR = isize;
+pub type HKEY = isize;
+pub type WPARAM = usize;
+pub type LPARAM = isize;
+pub type LRESULT = isize;
+pub type WNDPROC = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct POINT {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SIZE {
+    pub cx: i32,
+    pub cy: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct RECT {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BLENDFUNCTION {
+    pub BlendOp: u8,
+    pub BlendFlags: u8,
+    pub SourceConstantAlpha: u8,
+    pub AlphaFormat: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BITMAPINFOHEADER {
+    pub biSize: u32,
+    pub biWidth: i32,
+    pub biHeight: i32,
+    pub biPlanes: u16,
+    pub biBitCount: u16,
+    pub biCompression: u32,
+    pub biSizeImage: u32,
+    pub biXPelsPerMeter: i32,
+    pub biYPelsPerMeter: i32,
+    pub biClrUsed: u32,
+    pub biClrImportant: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BITMAPINFO {
+    pub bmiHeader: BITMAPINFOHEADER,
+    pub bmiColors: [u32; 1],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct MONITORINFO {
+    pub cbSize: u32,
+    pub rcMonitor: RECT,
+    pub rcWork: RECT,
+    pub dwFlags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PAINTSTRUCT {
+    pub hdc: HDC,
+    pub fErase: i32,
+    pub rcPaint: RECT,
+    pub fRestore: i32,
+    pub fIncUpdate: i32,
+    pub rgbReserved: [u8; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WNDCLASSW {
+    pub style: u32,
+    pub lpfnWndProc: Option<WNDPROC>,
+    pub cbClsExtra: i32,
+    pub cbWndExtra: i32,
+    pub hInstance: isize,
+    pub hIcon: isize,
+    pub hCursor: isize,
+    pub hbrBackground: isize,
+    pub lpszMenuName: *const u16,
+    pub lpszClassName: *const u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct MSG {
+    pub hwnd: HWND,
+    pub message: u32,
+    pub wParam: WPARAM,
+    pub lParam: LPARAM,
+    pub time: u32,
+    pub pt: POINT,
+    pub lPrivate: u32,
+}
+
+pub const WS_POPUP: u32 = 0x8000_0000;
+pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
+pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+
+pub const ULW_ALPHA: u32 = 0x02;
+pub const AC_SRC_OVER: u8 = 0x00;
+pub const AC_SRC_ALPHA: u8 = 0x01;
+
+pub const GWLP_USERDATA: i32 = -21;
+pub const SW_HIDE: i32 = 0;
+pub const SW_SHOW: i32 = 5;
+
+pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_PAINT: u32 = 0x000F;
+pub const WM_CLOSE: u32 = 0x0010;
+pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_MOUSEACTIVATE: u32 = 0x0021;
+pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+pub const WM_HOTKEY: u32 = 0x0312;
+pub const WM_QUIT: u32 = 0x0012;
+
+pub const PM_REMOVE: u32 = 0x0001;
+pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+pub const THREAD_PRIORITY_HIGHEST: i32 = 2;
+pub const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+
+pub const SPI_SETDESKWALLPAPER: u32 = 0x0014;
+pub const SPI_GETWORKAREA: u32 = 0x0030;
+pub const SPIF_UPDATEINIFILE: u32 = 0x01;
+pub const SPIF_SENDCHANGE: u32 = 0x02;
+
+pub const SM_CXSCREEN: i32 = 0;
+pub const SM_CYSCREEN: i32 = 1;
+pub const SM_XVIRTUALSCREEN: i32 = 76;
+pub const SM_YVIRTUALSCREEN: i32 = 77;
+pub const SM_CXVIRTUALSCREEN: i32 = 78;
+pub const SM_CYVIRTUALSCREEN: i32 = 79;
+
+pub const MOD_ALT: u32 = 0x0001;
+pub const MOD_CONTROL: u32 = 0x0002;
+pub const MOD_SHIFT: u32 = 0x0004;
+pub const MOD_WIN: u32 = 0x0008;
+pub const KEY_G: u32 = 0x47;
+pub const KEY_W: u32 = 0x57;
+
+pub const VK_PRIOR: u32 = 0x21;
+pub const VK_NEXT: u32 = 0x22;
+pub const VK_END: u32 = 0x23;
+pub const VK_HOME: u32 = 0x24;
+pub const VK_LEFT: u32 = 0x25;
+pub const VK_UP: u32 = 0x26;
+pub const VK_RIGHT: u32 = 0x27;
+pub const VK_DOWN: u32 = 0x28;
+pub const VK_RETURN: u32 = 0x0D;
+pub const VK_ESCAPE: u32 = 0x1B;
+pub const VK_R: u32 = 0x52;
+pub const VK_F: u32 = 0x46;
+
+pub const DIB_RGB_COLORS: u32 = 0;
+pub const TRANSPARENT: i32 = 1;
+pub const CLEARTYPE_QUALITY: u32 = 5;
+pub const DEFAULT_CHARSET: u32 = 1;
+pub const FW_NORMAL: i32 = 400;
+pub const FW_SEMIBOLD: i32 = 600;
+pub const MB_OK: u32 = 0x0000_0000;
+pub const MB_ICONERROR: u32 = 0x0000_0010;
+const IDC_ARROW: usize = 32512;
+const HKEY_CURRENT_USER: HKEY = 0x8000_0001u32 as i32 as isize;
+
+#[inline]
+pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
+    (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+}
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn path_wide(p: &Path) -> Vec<u16> {
+    p.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+pub fn set_dpi_aware() {
+    unsafe {
+        if SetProcessDpiAwarenessContext(-4) == 0 {
+            let _ = SetProcessDPIAware();
+        }
+    }
+}
+
+pub fn time_period_begin() {
+    unsafe {
+        let _ = timeBeginPeriod(1);
+    }
+}
+
+pub fn time_period_end() {
+    unsafe {
+        let _ = timeEndPeriod(1);
+    }
+}
+
+pub fn now_ms() -> u64 {
+    unsafe { GetTickCount64() }
+}
+
+pub fn now_us() -> u64 {
+    use std::sync::OnceLock;
+    static FREQ: OnceLock<u64> = OnceLock::new();
+    let freq = *FREQ.get_or_init(|| unsafe {
+        let mut f: i64 = 0;
+        if QueryPerformanceFrequency(&mut f) != 0 && f > 0 {
+            f as u64
+        } else {
+            0
+        }
+    });
+    if freq == 0 {
+        return now_ms() * 1000;
+    }
+    unsafe {
+        let mut c: i64 = 0;
+        QueryPerformanceCounter(&mut c);
+        ((c as u128) * 1_000_000 / freq as u128) as u64
+    }
+}
+
+/// Ask the scheduler to favour this process/thread (short-lived UI work).
+pub fn boost_priority() {
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    }
+}
+
+/// Background warmers stay out of the way of visible work.
+pub fn lower_thread_priority() {
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+/// Release reused allocator pages back to the OS after a spike.
+pub fn trim_working_set() {
+    unsafe {
+        let _ = EmptyWorkingSet(GetCurrentProcess());
+    }
+}
+
+/// Steal keyboard focus even when another app currently owns foreground.
+pub fn force_foreground(hwnd: HWND) {
+    unsafe {
+        let current = GetCurrentThreadId();
+        let fg = GetForegroundWindow();
+        let fg_thread = if fg != 0 {
+            GetWindowThreadProcessId(fg, std::ptr::null_mut())
+        } else {
+            0
+        };
+        let target = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let attach_fg = fg_thread != 0 && fg_thread != current;
+        if attach_fg {
+            AttachThreadInput(current, fg_thread, 1);
+        }
+        let attach_target = target != 0 && target != current && target != fg_thread;
+        if attach_target {
+            AttachThreadInput(current, target, 1);
+        }
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+        let _ = SetActiveWindow(hwnd);
+        let _ = SetFocus(hwnd);
+        if attach_target {
+            AttachThreadInput(current, target, 0);
+        }
+        if attach_fg {
+            AttachThreadInput(current, fg_thread, 0);
+        }
+    }
+}
+
+/// Pass the hotkey holder's foreground right to a child process.
+pub fn allow_foreground(pid: u32) {
+    unsafe {
+        let _ = AllowSetForegroundWindow(pid);
+    }
+}
+
+pub fn message_box(text: &str) {
+    let message = wide(text);
+    let caption = wide("wallo");
+    unsafe {
+        MessageBoxW(0, message.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONERROR);
+    }
+}
+
+pub fn hinstance() -> isize {
+    unsafe { GetModuleHandleW(std::ptr::null()) }
+}
+
+pub unsafe fn register_class(name: &str, proc: WNDPROC) -> u16 {
+    let class = wide(name);
+    let wc = WNDCLASSW {
+        style: 0,
+        lpfnWndProc: Some(proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinstance(),
+        hIcon: 0,
+        hCursor: LoadCursorW(0, IDC_ARROW as *const u16),
+        hbrBackground: 0,
+        lpszMenuName: std::ptr::null(),
+        lpszClassName: class.as_ptr(),
+    };
+    RegisterClassW(&wc)
+}
+
+pub fn virtual_screen() -> Rect {
+    unsafe {
+        let mut x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let mut y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let mut w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let mut h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        if w <= 0 || h <= 0 {
+            x = 0;
+            y = 0;
+            w = GetSystemMetrics(SM_CXSCREEN);
+            h = GetSystemMetrics(SM_CYSCREEN);
+        }
+        Rect { x, y, w, h }
+    }
+}
+
+pub fn work_area() -> Rect {
+    unsafe {
+        let mut r = RECT::default();
+        let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut RECT as *mut c_void, 0);
+        if r.right <= r.left || r.bottom <= r.top {
+            return virtual_screen();
+        }
+        Rect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+        }
+    }
+}
+
+unsafe extern "system" fn monitor_cb(
+    _hmon: HMONITOR,
+    _dc: HDC,
+    rc: *mut RECT,
+    data: LPARAM,
+) -> i32 {
+    if rc.is_null() {
+        return 1;
+    }
+    let r = &*rc;
+    let out = &mut *(data as *mut Vec<Rect>);
+    if r.right > r.left && r.bottom > r.top {
+        out.push(Rect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+        });
+    }
+    1
+}
+
+pub fn monitors() -> Vec<Rect> {
+    let mut out: Vec<Rect> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            0,
+            std::ptr::null(),
+            Some(monitor_cb),
+            &mut out as *mut Vec<Rect> as isize,
+        );
+    }
+    out.sort_by_key(|r| (r.y, r.x));
+    out
+}
+
+fn bitmap_info(w: i32, h: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        },
+        bmiColors: [0],
+    }
+}
+
+pub unsafe fn make_dib_empty(dc: HDC, w: i32, h: i32) -> Option<(HBITMAP, *mut u8)> {
+    let info = bitmap_info(w, h);
+    let mut bits: *mut c_void = null_mut();
+    let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, 0, 0);
+    if bmp == 0 || bits.is_null() {
+        return None;
+    }
+    Some((bmp, bits as *mut u8))
+}
+
+pub fn set_wallpaper(path: &Path) -> bool {
+    unsafe {
+        set_wallpaper_style();
+        let w = path_wide(path);
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            w.as_ptr() as *mut c_void,
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        ) != 0
+    }
+}
+
+unsafe fn set_wallpaper_style() {
+    let sub = wide("Control Panel\\Desktop");
+    let mut key: HKEY = 0;
+    if RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, 0x0002, &mut key) != 0 {
+        return;
+    }
+    let name_style = wide("WallpaperStyle");
+    let name_tile = wide("TileWallpaper");
+    let style: Vec<u16> = "10\0".encode_utf16().collect();
+    let tile: Vec<u16> = "0\0".encode_utf16().collect();
+    let _ = RegSetValueExW(
+        key,
+        name_style.as_ptr(),
+        0,
+        1,
+        style.as_ptr() as *const u8,
+        (style.len() * 2) as u32,
+    );
+    let _ = RegSetValueExW(
+        key,
+        name_tile.as_ptr(),
+        0,
+        1,
+        tile.as_ptr() as *const u8,
+        (tile.len() * 2) as u32,
+    );
+    RegCloseKey(key);
+}
+
+#[link(name = "user32")]
+extern "system" {
+    pub fn SystemParametersInfoW(
+        uAction: u32,
+        uParam: u32,
+        pvParam: *mut c_void,
+        fWinIni: u32,
+    ) -> i32;
+    pub fn RegisterClassW(wc: *const WNDCLASSW) -> u16;
+    pub fn CreateWindowExW(
+        ex: u32,
+        class: *const u16,
+        title: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        parent: HWND,
+        menu: isize,
+        inst: isize,
+        param: *mut c_void,
+    ) -> HWND;
+    pub fn DefWindowProcW(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT;
+    pub fn DestroyWindow(hwnd: HWND) -> i32;
+    pub fn ShowWindow(hwnd: HWND, cmd: i32) -> i32;
+    pub fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> i32;
+    pub fn TranslateMessage(msg: *const MSG) -> i32;
+    pub fn DispatchMessageW(msg: *const MSG) -> LRESULT;
+    pub fn PostQuitMessage(code: i32);
+    pub fn SetTimer(hwnd: HWND, id: usize, ms: u32, cb: usize) -> usize;
+    pub fn KillTimer(hwnd: HWND, id: usize) -> i32;
+    pub fn UpdateLayeredWindow(
+        hwnd: HWND,
+        dst: HDC,
+        pos: *const POINT,
+        size: *const SIZE,
+        src: HDC,
+        src_pos: *const POINT,
+        key: u32,
+        blend: *const BLENDFUNCTION,
+        flags: u32,
+    ) -> i32;
+    pub fn GetDC(hwnd: HWND) -> HDC;
+    pub fn ReleaseDC(hwnd: HWND, dc: HDC) -> i32;
+    pub fn GetSystemMetrics(index: i32) -> i32;
+    pub fn EnumDisplayMonitors(
+        dc: HDC,
+        clip: *const RECT,
+        cb: Option<unsafe extern "system" fn(HMONITOR, HDC, *mut RECT, LPARAM) -> i32>,
+        data: LPARAM,
+    ) -> i32;
+    pub fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
+    pub fn SetProcessDPIAware() -> i32;
+    pub fn RegisterHotKey(hwnd: HWND, id: i32, mods: u32, vk: u32) -> i32;
+    pub fn UnregisterHotKey(hwnd: HWND, id: i32) -> i32;
+    pub fn SetForegroundWindow(hwnd: HWND) -> i32;
+    pub fn SetFocus(hwnd: HWND) -> HWND;
+    pub fn InvalidateRect(hwnd: HWND, rect: *const RECT, erase: i32) -> i32;
+    pub fn SetWindowLongPtrW(hwnd: HWND, index: i32, value: isize) -> isize;
+    pub fn GetWindowLongPtrW(hwnd: HWND, index: i32) -> isize;
+    pub fn GetModuleHandleW(name: *const u16) -> isize;
+    pub fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> HRGN;
+    pub fn SetWindowRgn(hwnd: HWND, rgn: HRGN, redraw: i32) -> i32;
+    pub fn LoadCursorW(inst: isize, name: *const u16) -> isize;
+    pub fn BeginPaint(hwnd: HWND, ps: *mut PAINTSTRUCT) -> HDC;
+    pub fn EndPaint(hwnd: HWND, ps: *const PAINTSTRUCT) -> i32;
+    pub fn MessageBoxW(hwnd: HWND, text: *const u16, caption: *const u16, flags: u32) -> i32;
+    pub fn FindWindowW(class: *const u16, title: *const u16) -> HWND;
+    pub fn PostMessageW(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i32;
+    pub fn PeekMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32, remove: u32) -> i32;
+    pub fn GetForegroundWindow() -> HWND;
+    pub fn GetWindowThreadProcessId(hwnd: HWND, pid: *mut u32) -> u32;
+    pub fn AttachThreadInput(attach: u32, to: u32, join: i32) -> i32;
+    pub fn BringWindowToTop(hwnd: HWND) -> i32;
+    pub fn SetActiveWindow(hwnd: HWND) -> HWND;
+    pub fn AllowSetForegroundWindow(pid: u32) -> i32;
+}
+
+#[link(name = "gdi32")]
+extern "system" {
+    pub fn CreateCompatibleDC(dc: HDC) -> HDC;
+    pub fn CreateCompatibleBitmap(dc: HDC, w: i32, h: i32) -> HBITMAP;
+    pub fn CreateDIBSection(
+        dc: HDC,
+        info: *const BITMAPINFO,
+        usage: u32,
+        bits: *mut *mut c_void,
+        section: isize,
+        offset: u32,
+    ) -> HBITMAP;
+    pub fn SelectObject(dc: HDC, obj: HGDIOBJ) -> HGDIOBJ;
+    pub fn DeleteObject(obj: HGDIOBJ) -> i32;
+    pub fn DeleteDC(dc: HDC) -> i32;
+    pub fn CreateSolidBrush(color: u32) -> HBRUSH;
+    pub fn FillRect(dc: HDC, rect: *const RECT, brush: HBRUSH) -> i32;
+    pub fn FrameRect(dc: HDC, rect: *const RECT, brush: HBRUSH) -> i32;
+    pub fn CreateFontW(
+        h: i32,
+        w: i32,
+        esc: i32,
+        orient: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strike: u32,
+        charset: u32,
+        out_prec: u32,
+        clip_prec: u32,
+        quality: u32,
+        pitch: u32,
+        face: *const u16,
+    ) -> HFONT;
+    pub fn SetBkMode(dc: HDC, mode: i32) -> i32;
+    pub fn SetTextColor(dc: HDC, color: u32) -> u32;
+    pub fn TextOutW(dc: HDC, x: i32, y: i32, text: *const u16, len: i32) -> i32;
+    pub fn GetStockObject(obj: i32) -> HGDIOBJ;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn RegOpenKeyExW(
+        key: HKEY,
+        subkey: *const u16,
+        options: u32,
+        sam: u32,
+        out: *mut HKEY,
+    ) -> i32;
+    pub fn RegSetValueExW(
+        key: HKEY,
+        name: *const u16,
+        reserved: u32,
+        ty: u32,
+        data: *const u8,
+        len: u32,
+    ) -> i32;
+    pub fn RegCloseKey(key: HKEY) -> i32;
+}
+
+#[link(name = "winmm")]
+extern "system" {
+    pub fn timeBeginPeriod(period: u32) -> u32;
+    pub fn timeEndPeriod(period: u32) -> u32;
+}
+
+#[link(name = "psapi")]
+extern "system" {
+    pub fn EmptyWorkingSet(process: isize) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn GetTickCount64() -> u64;
+    pub fn GetLastError() -> u32;
+    pub fn Sleep(ms: u32);
+    pub fn GetCurrentThreadId() -> u32;
+    pub fn GetCurrentThread() -> isize;
+    pub fn GetCurrentProcess() -> isize;
+    pub fn SetPriorityClass(process: isize, class: u32) -> i32;
+    pub fn SetThreadPriority(thread: isize, priority: i32) -> i32;
+    pub fn QueryPerformanceCounter(out: *mut i64) -> i32;
+    pub fn QueryPerformanceFrequency(out: *mut i64) -> i32;
+}
