@@ -27,7 +27,7 @@ struct Cli {
     /// Apply the next image after the last one and exit
     #[arg(long)]
     next: bool,
-    /// Stay resident: ctrl+alt+g or win+shift+w toggles the gallery
+    /// Stay resident: ctrl+alt+g toggles the gallery
     #[arg(long)]
     daemon: bool,
     /// Open the gallery once and exit

@@ -23,7 +23,7 @@ gallery built on a layered window with per-pixel alpha.
 - **Zero idle cost.** Daemon and settled gallery block on an empty message queue:
   0 ms CPU per second while idle. The 1 ms timer period is only held while the
   gallery is moving.
-- **Global hotkeys without AutoHotkey.** `ctrl+alt+g` and `win+shift+w` toggle the
+- **Global hotkey without AutoHotkey.** `ctrl+alt+g` toggles the
   gallery. The daemon launches the picker without a console and passes it
   foreground rights.
 - **Multi-monitor.** Composes against the virtual screen with per-monitor

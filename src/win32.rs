@@ -180,10 +180,7 @@ pub const SM_CYVIRTUALSCREEN: i32 = 79;
 
 pub const MOD_ALT: u32 = 0x0001;
 pub const MOD_CONTROL: u32 = 0x0002;
-pub const MOD_SHIFT: u32 = 0x0004;
-pub const MOD_WIN: u32 = 0x0008;
 pub const KEY_G: u32 = 0x47;
-pub const KEY_W: u32 = 0x57;
 
 pub const VK_PRIOR: u32 = 0x21;
 pub const VK_NEXT: u32 = 0x22;

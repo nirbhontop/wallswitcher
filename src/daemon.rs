@@ -35,9 +35,8 @@ pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
             return Err(anyhow!("daemon window failed ({})", GetLastError()));
         }
 
-        let win_ok = RegisterHotKey(hwnd, 1, MOD_WIN | MOD_SHIFT, KEY_W) != 0;
         let ctrl_ok = RegisterHotKey(hwnd, 3, MOD_CONTROL | MOD_ALT, KEY_G) != 0;
-        if !win_ok && !ctrl_ok {
+        if !ctrl_ok {
             spawn_picker(&ctx);
             DestroyWindow(hwnd);
             return Ok(());
@@ -56,7 +55,7 @@ pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
         }
 
         eprintln!(
-            "wallo daemon: ctrl+alt+g or win+shift+w toggles the gallery{}",
+            "wallo daemon: ctrl+alt+g toggles the gallery{}",
             if interval > 0 {
                 format!(", rotating every {interval}s")
             } else {
@@ -70,7 +69,6 @@ pub fn run(ctx: Ctx, open_gallery: bool) -> Result<()> {
             DispatchMessageW(&msg);
         }
 
-        UnregisterHotKey(hwnd, 1);
         UnregisterHotKey(hwnd, 3);
         KillTimer(hwnd, 2);
         let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DState;
@@ -137,7 +135,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     match msg {
         WM_HOTKEY => {
             let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DState;
-            if !ptr.is_null() && (wp == 1 || wp == 3) {
+            if !ptr.is_null() && wp == 3 {
                 toggle_picker(&*ptr);
             }
             0

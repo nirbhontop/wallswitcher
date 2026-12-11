@@ -20,3 +20,6 @@ desktop.ini
 
 # local release packaging
 /dist
+
+# release artifacts (uploaded to GitHub Releases)
+/installer.exe

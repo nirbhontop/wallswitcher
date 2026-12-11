@@ -5,6 +5,12 @@
 Native Rust. No Python, no Tk, no runtime. wallo sets the actual Windows desktop
 wallpaper through `SystemParametersInfoW` and gets out of the way.
 
+![wallo demo](docs/demo.gif)
+
+*24-second demo: open the gallery with `ctrl+alt+g`, browse, apply. The GIF plays
+inline on GitHub; the full-quality clip is
+[docs/demo.mp4](docs/demo.mp4).*
+
 ![wallo gallery](docs/preview.png)
 
 ## Why
@@ -45,8 +51,8 @@ cargo build --release
 ```
 
 A bare launch opens the gallery once and stays resident in the background, so
-`ctrl+alt+g` and `win+shift+w` keep toggling the gallery afterwards. There is no
-tray icon by design.
+`ctrl+alt+g` keeps toggling the gallery afterwards. There is no tray icon by
+design.
 
 ### Build the installer
 
@@ -101,14 +107,13 @@ wallo --daemon --interval 900
 wallo --next
 ```
 
-## Hotkeys and autostart
+## Hotkey and autostart
 
 `wallo` (bare) and `wallo --daemon` both register:
 
 - `ctrl+alt+g`
-- `win+shift+w`
 
-Both toggle the gallery from anywhere. The daemon launches the gallery with no
+It toggles the gallery from anywhere. The daemon launches the gallery with no
 console window and passes its foreground right along, so the picker takes
 keyboard focus even when another app owned it.
 

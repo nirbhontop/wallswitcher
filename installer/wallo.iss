@@ -44,7 +44,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startup"; Description: "Start the wallo daemon with Windows (hotkeys + auto-rotate)"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "startup"; Description: "Start the wallo daemon with Windows (hotkey + auto-rotate)"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
 Source: "..\target\release\wallo.exe"; DestDir: "{app}"; Flags: ignoreversion
