@@ -28,8 +28,14 @@ wallpaper through `SystemParametersInfoW` and gets out of the way.
 
 ## Install
 
-Grab `wallo-v2.0.0-windows-x64.zip` from Releases, extract anywhere, and run
-`wallo.exe`. Keep `settings.json` next to the exe if you want portable state.
+**Installer** — download `installer.exe` from the repository or Releases and run
+it. Per-user install (no UAC), Start Menu entry, optional desktop icon, optional
+startup daemon, and two sample wallpapers so the first launch has something to
+show.
+
+**Portable** — grab `wallo-v2.0.0-windows-x64.zip` from Releases, extract
+anywhere, and run `wallo.exe`. Keep `settings.json` next to the exe if you want
+portable state.
 
 ### Build from source
 
@@ -41,6 +47,20 @@ cargo build --release
 A bare launch opens the gallery once and stays resident in the background, so
 `ctrl+alt+g` and `win+shift+w` keep toggling the gallery afterwards. There is no
 tray icon by design.
+
+### Build the installer
+
+Install [Inno Setup](https://jrsoftware.org/isinfo.php) 6 or 7, build the Rust
+binary, then compile the script:
+
+```powershell
+ISCC.exe installer\wallo.iss
+```
+
+Output: `installer.exe` in the repository root. The installer is per-user (no
+admin prompt), installs to `%LOCALAPPDATA%\Programs\wallo`, seeds two sample
+wallpapers in `%LOCALAPPDATA%\wallo\downloads`, and offers optional desktop and
+startup-daemon tasks.
 
 ## Gallery
 
@@ -190,9 +210,10 @@ Stale generations are pruned on startup. A crash log lands in
 
 ```text
 src/          current Rust implementation
-docs/         screenshots
+installer/    Inno Setup script and sample wallpapers
+docs/         screenshots and release notes
 legacy/       previous Python + Tkinter build, kept for reference
-downloads/    default wallpaper library (contents not versioned)
+downloads/    default portable library (contents not versioned)
 ```
 
 ## Troubleshooting

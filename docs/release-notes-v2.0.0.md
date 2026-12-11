@@ -6,7 +6,8 @@ gallery built on a layered window with per-pixel alpha.
 
 ## Download
 
-- **wallo-v2.0.0-windows-x64.zip** — extract anywhere, run `wallo.exe`
+- **installer.exe** — per-user Inno Setup installer, no admin prompt
+- **wallo-v2.0.0-windows-x64.zip** — portable extract-and-run
 - Windows 10/11 x64
 
 ## Highlights
@@ -60,9 +61,15 @@ cargo build --release --locked
 .\target\release\wallo.exe --help
 ```
 
-Requires Rust stable with the MSVC toolchain. CI runs `cargo fmt --check`,
-`cargo clippy -D warnings`, a locked release build, and a `--help` smoke test on
-`windows-latest`.
+Requires Rust stable with the MSVC toolchain. The installer is built with Inno
+Setup 6/7 from `installer\wallo.iss`:
+
+```powershell
+ISCC.exe installer\wallo.iss
+```
+
+CI runs `cargo fmt --check`, `cargo clippy -D warnings`, a locked release build,
+and a `--help` smoke test on `windows-latest`.
 
 ## Known notes
 
