@@ -230,7 +230,6 @@ src/          current Rust implementation
 assets/       app icon and Windows resource script
 installer/    Inno Setup script and sample wallpapers
 docs/         screenshots and release notes
-legacy/       previous Python + Tkinter build, kept for reference
 downloads/    default portable library (contents not versioned)
 ```
 
@@ -244,12 +243,6 @@ downloads/    default portable library (contents not versioned)
   `--daemon`), which passes foreground rights to the child.
 - **Startup errors** — run the debug build or a console build so `eprintln!`
   output is visible; release builds show a message box and write `crash.log`.
-
-## Legacy
-
-`legacy/` contains the previous Python 3 + Tkinter implementation, including its
-wallhaven browser and AutoHotkey launcher. It is archived reference material, not
-part of the current app. See [`legacy/README.md`](legacy/README.md).
 
 ## License
 

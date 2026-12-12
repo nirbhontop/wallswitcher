@@ -6,7 +6,6 @@
 # local state (per-machine paths and last wallpaper)
 /settings.json
 settings.json.tmp
-/legacy/settings.json
 
 # personal wallpaper library; keep the folder, ignore the images
 /downloads/*

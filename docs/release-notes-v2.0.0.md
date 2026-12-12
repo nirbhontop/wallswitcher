@@ -49,7 +49,7 @@ Options: `--folder`, `--shuffle`, `--recursive`, `--interval`.
 
 ## Upgrading from 1.x
 
-The Python app (`legacy/`) is archived. `settings.json` keys carry over
+The Python 1.x app is gone. `settings.json` keys carry over
 (`folder`, `shuffle`, `recursive`, `interval`, `last`); the old AutoHotkey
 launcher is no longer needed because the daemon registers hotkeys itself.
 Existing `%LOCALAPPDATA%\wallo` caches are disposable and rebuild on demand.

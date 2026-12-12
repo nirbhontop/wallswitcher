@@ -7,7 +7,7 @@ authors = ["wallo contributors"]
 license = "MIT"
 keywords = ["wallpaper", "windows", "gallery", "desktop", "cli"]
 categories = ["command-line-utilities", "gui"]
-exclude = [".github/*", "legacy/*", "downloads/*", "docs/*"]
+exclude = [".github/*", "downloads/*", "docs/*"]
 
 [dependencies]
 anyhow = "1"
