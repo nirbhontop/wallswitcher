@@ -1,6 +1,6 @@
 ﻿[package]
 name = "wallo"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 description = "Fast Windows wallpaper switcher with an animated cover-flow gallery"
 authors = ["wallo contributors"]
