@@ -32,10 +32,18 @@ pub fn build(paths: &[PathBuf], tw: u32, th: u32) -> Vec<Thumb> {
         * 4;
     let keep: HashSet<PathBuf> = paths.iter().filter_map(|p| cache_file(p, tw, th)).collect();
     prune_cache(sprite_len, &keep);
-    paths
-        .par_iter()
-        .filter_map(|path| decode(path, tw, th).ok())
-        .collect()
+    // Cached sprites are cheap to read, but a cold card holds a full decoded
+    // image; two at a time keeps a fresh 4K library well under 100 MB.
+    let decode_all = || {
+        paths
+            .par_iter()
+            .filter_map(|path| decode(path, tw, th).ok())
+            .collect()
+    };
+    match rayon::ThreadPoolBuilder::new().num_threads(2).build() {
+        Ok(pool) => pool.install(decode_all),
+        Err(_) => decode_all(),
+    }
 }
 
 /// Drop card cache files from older formats, other card sizes, or previous
@@ -89,11 +97,20 @@ fn decode(path: &Path, tw: u32, th: u32) -> anyhow::Result<Thumb> {
         }
     }
 
-    let img = image::open(path)?;
-    let img = img
-        .resize_to_fill(tw, th, image::imageops::FilterType::Triangle)
-        .to_rgba8();
-    let pixels = img.into_raw();
+    let (src, w, h, ch) = crate::resize::packed(image::open(path)?);
+    let mut pixels = vec![0u8; tw as usize * th as usize * 4];
+    crate::resize::cover_into(
+        &src,
+        w,
+        h,
+        ch,
+        tw as usize,
+        th as usize,
+        &mut pixels,
+        tw as usize * 4,
+        crate::resize::Order::Rgba,
+    );
+    drop(src);
     let sprite = bake(&pixels, tw, th);
 
     if let Some(file) = key {

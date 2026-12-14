@@ -15,8 +15,10 @@ inline on GitHub; the full-quality clip is
 
 ## Why
 
-- **Instant switches.** A cached wallpaper applies in ~40–90 ms wall, with a
-  single `SystemParametersInfoW` call and no overlay.
+- **Circle switch animation.** A small circle of the new wallpaper opens in
+  the centre of each monitor and grows until it covers the old one. Only the
+  wallpaper animates: icons, taskbar and windows stay on top. DWM does the
+  clipping, so a switch costs well under 1% CPU and ~18 MB (cached frame).
 - **A gallery made for keyboards.** Cover-flow strip, momentum wheel scrolling,
   click any card, `enter` to apply. It floats centred over the desktop with
   per-pixel transparency and a baked drop shadow.
@@ -99,7 +101,8 @@ wallo --next                   apply the file after the last one and exit
 wallo --list                   print the library
 ```
 
-Options: `--folder PATH`, `--shuffle`, `--recursive`, `--interval SECONDS`.
+Options: `--folder PATH`, `--shuffle`, `--recursive`, `--interval SECONDS`,
+`--transition circle|none`, `--transition-ms MS`.
 
 ```powershell
 wallo --set downloads\wallhaven-21j38m.jpg
@@ -151,7 +154,9 @@ See [`settings.example.json`](settings.example.json).
   "shuffle": true,
   "recursive": true,
   "interval": 0,
-  "last": ""
+  "last": "",
+  "transition": "circle",
+  "transition_ms": 700
 }
 ```
 
@@ -162,6 +167,8 @@ See [`settings.example.json`](settings.example.json).
 | `recursive` | Include subfolders |
 | `interval` | Daemon auto-rotate interval in seconds, 0 = off |
 | `last` | Maintained automatically for `--next` |
+| `transition` | `circle` (default) or `none` for an instant switch |
+| `transition_ms` | Circle animation length, 0 = instant (max 3000) |
 
 ## How it works
 
@@ -171,6 +178,8 @@ wallo
   config     settings load/save (atomic write)
   library    recursive scan + ordering
   wallpaper  per-monitor cover compose, BMP frame cache, SystemParametersInfoW
+  transition circle reveal under the desktop icons
+  resize     low-memory triangle resampler (no f32 full-image intermediate)
   picker     layered-window cover-flow compositor
   thumb      thumbnail decode, card sprite bake, disk cache
   daemon     global hotkey + tray icon + rotation loop
@@ -184,8 +193,13 @@ wallo
 2. If a ready 32-bpp BMP of the exact expected size exists, skip decoding.
 3. Otherwise decode, cover-fill each monitor into the virtual-screen canvas,
    write the BMP atomically.
-4. Set `WallpaperStyle=10` (`TileWallpaper=0`), hand the BMP to
-   `SystemParametersInfoW`, trim the working set, exit.
+4. Read each monitor's slice of the BMP into a layered child window placed in
+   the shell's desktop window directly under the icon view, and grow an
+   elliptic clip region on it, paced by `DwmFlush`.
+5. Once covered, set `WallpaperStyle=10` (`TileWallpaper=0`) and hand the BMP
+   to `SystemParametersInfoW` underneath; keep the panes up ~1 s while the
+   shell's own crossfade finishes out of sight, then remove them and trim the
+   working set.
 
 ### Gallery path
 

@@ -3,5 +3,7 @@
   "shuffle": true,
   "recursive": true,
   "interval": 0,
-  "last": ""
+  "last": "",
+  "transition": "circle",
+  "transition_ms": 700
 }

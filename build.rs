@@ -11,9 +11,20 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/wallo.ico");
     println!("cargo:rerun-if-changed=build.rs");
 
+    println!("cargo:rerun-if-changed=assets/wallo.manifest");
+
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;
     }
+    // Windows 8+ compatibility manifest: layered *child* windows (the
+    // wallpaper transition panes) are refused for exes that do not declare it.
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest"))
+        .join("assets/wallo.manifest");
+    println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
+    println!(
+        "cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}",
+        manifest.display()
+    );
     let Some(rc) = find_rc() else {
         println!("cargo:warning=rc.exe not found; exe icon skipped");
         return;

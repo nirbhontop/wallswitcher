@@ -1,18 +1,25 @@
+use crate::resize;
+use crate::transition::{self, Kind, Outcome};
 use crate::win32;
 use anyhow::{Context, Result};
-use image::imageops::FilterType;
-use image::{DynamicImage, Rgb, RgbImage};
+use image::DynamicImage;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-/// Compose (if needed) and set the wallpaper. The desktop flips in a single
-/// `SystemParametersInfoW` call: no overlay and no transition.
-pub fn apply(path: &Path) -> Result<()> {
+/// Compose (if needed) and set the wallpaper. With a transition, the new
+/// frame animates in over the wallpaper only (under the desktop icons) and the
+/// real switch happens once it is fully covered; otherwise the desktop flips
+/// in a single `SystemParametersInfoW` call.
+pub fn apply(path: &Path, kind: Kind, ms: u32) -> Result<()> {
     let rect = win32::virtual_screen();
     let bmp_path = load_frame(path, rect)?;
 
-    if !win32::set_wallpaper(&bmp_path) {
+    let ok = match transition::play(&bmp_path, rect, kind, ms) {
+        Outcome::Applied(ok) => ok,
+        Outcome::Skipped => win32::set_wallpaper(&bmp_path),
+    };
+    if !ok {
         anyhow::bail!("SystemParametersInfoW refused the wallpaper");
     }
     // Hand transient decode pages back to the OS instead of keeping them warm
@@ -57,58 +64,42 @@ fn load_frame(path: &Path, rect: win32::Rect) -> Result<PathBuf> {
     }
 
     let img = image::open(path).with_context(|| format!("cannot open {}", path.display()))?;
-    let bgra = compose(img);
+    let bgra = compose(img, rect);
     write_bmp(&bgra, rect.w.max(1) as u32, rect.h.max(1) as u32, &bmp)
         .with_context(|| format!("cannot write {}", bmp.display()))?;
     Ok(bmp)
 }
 
-pub fn compose(img: DynamicImage) -> Vec<u8> {
-    let rect = win32::virtual_screen();
-    let vw = rect.w.max(1) as u32;
-    let vh = rect.h.max(1) as u32;
-    let src = img.into_rgb8();
-    let mut canvas = RgbImage::from_pixel(vw, vh, Rgb([10, 10, 16]));
+/// Cover-fill each monitor into one top-down BGRA canvas of the virtual
+/// screen. The decoded image is dropped before returning; the only other
+/// buffer is the canvas itself.
+fn compose(img: DynamicImage, rect: win32::Rect) -> Vec<u8> {
+    let vw = rect.w.max(1) as usize;
+    let vh = rect.h.max(1) as usize;
+    let (src, sw, sh, ch) = resize::packed(img);
+    let stride = vw * 4;
+    let mut canvas = vec![0u8; stride * vh];
+    // Gaps between monitors of different sizes: a dark neutral.
+    for px in canvas.as_chunks_mut::<4>().0 {
+        *px = [16, 10, 10, 255];
+    }
 
-    let mons = win32::monitors();
-    if mons.is_empty() {
-        let tile = cover_fill(&src, vw, vh);
-        image::imageops::overlay(&mut canvas, &tile, 0, 0);
-    } else {
-        for m in mons {
-            let w = m.w.max(1) as u32;
-            let h = m.h.max(1) as u32;
-            let tile = cover_fill(&src, w, h);
-            image::imageops::overlay(
-                &mut canvas,
-                &tile,
-                (m.x - rect.x) as i64,
-                (m.y - rect.y) as i64,
-            );
+    let mut tiles = win32::monitors();
+    if tiles.is_empty() {
+        tiles.push(rect);
+    }
+    for m in tiles {
+        let x = (m.x - rect.x).clamp(0, vw as i32) as usize;
+        let y = (m.y - rect.y).clamp(0, vh as i32) as usize;
+        let w = (m.w.max(0) as usize).min(vw - x);
+        let h = (m.h.max(0) as usize).min(vh - y);
+        if w == 0 || h == 0 {
+            continue;
         }
+        let dst = &mut canvas[y * stride + x * 4..];
+        resize::cover_into(&src, sw, sh, ch, w, h, dst, stride, resize::Order::Bgra);
     }
-
-    let mut bgra = Vec::with_capacity((vw as usize) * (vh as usize) * 4);
-    for px in canvas.pixels() {
-        bgra.push(px[2]);
-        bgra.push(px[1]);
-        bgra.push(px[0]);
-        bgra.push(255);
-    }
-
-    bgra
-}
-
-fn cover_fill(src: &RgbImage, tw: u32, th: u32) -> RgbImage {
-    let sw = src.width().max(1);
-    let sh = src.height().max(1);
-    let scale = (tw as f64 / sw as f64).max(th as f64 / sh as f64);
-    let nw = ((sw as f64 * scale).ceil() as u32).max(tw);
-    let nh = ((sh as f64 * scale).ceil() as u32).max(th);
-    let resized = image::imageops::resize(src, nw, nh, FilterType::Triangle);
-    let ox = ((nw - tw) / 2).min(nw - tw);
-    let oy = ((nh - th) / 2).min(nh - th);
-    image::imageops::crop_imm(&resized, ox, oy, tw, th).to_image()
+    canvas
 }
 
 fn frame_path(path: &Path, rect: win32::Rect) -> Result<PathBuf> {
@@ -137,10 +128,12 @@ fn frame_path(path: &Path, rect: win32::Rect) -> Result<PathBuf> {
     Ok(dir.join(format!("{:016x}.bmp", hasher.finish())))
 }
 
+/// Stream the canvas out bottom-up behind a 54-byte header, through a small
+/// buffered writer instead of a second full-size copy.
 fn write_bmp(bgra: &[u8], w: u32, h: u32, path: &Path) -> std::io::Result<()> {
+    use std::io::Write;
     let stride = w as usize * 4;
     let data_len = (stride * h as usize) as u32;
-    let mut out = Vec::with_capacity(54 + data_len as usize);
 
     let mut header = [0u8; 54];
     header[0] = b'B';
@@ -153,14 +146,16 @@ fn write_bmp(bgra: &[u8], w: u32, h: u32, path: &Path) -> std::io::Result<()> {
     header[26..28].copy_from_slice(&1u16.to_le_bytes());
     header[28..30].copy_from_slice(&32u16.to_le_bytes());
     header[34..38].copy_from_slice(&data_len.to_le_bytes());
-    out.extend_from_slice(&header);
-
-    for y in (0..h as usize).rev() {
-        out.extend_from_slice(&bgra[y * stride..(y + 1) * stride]);
-    }
 
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, &out)?;
+    {
+        let mut out = std::io::BufWriter::with_capacity(1 << 18, std::fs::File::create(&tmp)?);
+        out.write_all(&header)?;
+        for row in bgra.chunks_exact(stride).rev() {
+            out.write_all(row)?;
+        }
+        out.flush()?;
+    }
     let _ = std::fs::remove_file(path);
     std::fs::rename(&tmp, path)
 }
