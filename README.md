@@ -41,7 +41,7 @@ it. Per-user install (no UAC), Start Menu entry, optional desktop icon, optional
 startup daemon, and two sample wallpapers so the first launch has something to
 show.
 
-**Portable** — grab `wallo-v2.1.1-windows-x64.zip` from Releases, extract
+**Portable** — grab `wallo-v2.2.0-windows-x64.zip` from Releases, extract
 anywhere, and run `wallo.exe`. Keep `settings.json` next to the exe if you want
 portable state.
 
