@@ -152,6 +152,7 @@ pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_SHOWWINDOW: u32 = 0x0040;
 pub const SWP_NOOWNERZORDER: u32 = 0x0200;
+pub const GW_HWNDPREV: u32 = 3;
 pub const SMTO_NORMAL: u32 = 0x0000;
 pub const QS_ALLINPUT: u32 = 0x04FF;
 pub const WM_NCHITTEST: u32 = 0x0084;
@@ -655,6 +656,9 @@ extern "system" {
     pub fn AllowSetForegroundWindow(pid: u32) -> i32;
     pub fn RegisterWindowMessageW(name: *const u16) -> u32;
     pub fn FindWindowExW(parent: HWND, after: HWND, class: *const u16, title: *const u16) -> HWND;
+    pub fn GetWindow(hwnd: HWND, cmd: u32) -> HWND;
+    pub fn IsWindow(hwnd: HWND) -> i32;
+    pub fn IsWindowVisible(hwnd: HWND) -> i32;
     pub fn SendMessageTimeoutW(
         hwnd: HWND,
         msg: u32,

@@ -13,16 +13,9 @@ pub struct Settings {
     pub interval: u64,
     #[serde(default)]
     pub last: String,
-    /// circle or none.
-    #[serde(default = "default_transition")]
-    pub transition: String,
-    /// Animation length in milliseconds; 0 switches instantly.
+    /// Circle animation length in milliseconds.
     #[serde(default = "default_transition_ms")]
     pub transition_ms: u32,
-}
-
-fn default_transition() -> String {
-    crate::transition::DEFAULT_NAME.into()
 }
 
 fn default_transition_ms() -> u32 {
@@ -41,7 +34,6 @@ impl Default for Settings {
             recursive: false,
             interval: 0,
             last: String::new(),
-            transition: default_transition(),
             transition_ms: default_transition_ms(),
         }
     }
@@ -104,12 +96,11 @@ impl Ctx {
         }
     }
 
-    /// The transition for the next switch.
-    pub fn transition(&self) -> (crate::transition::Kind, u32) {
-        (
-            crate::transition::Kind::parse(&self.settings.transition),
-            self.settings.transition_ms.min(crate::transition::MAX_MS),
-        )
+    /// Circle animation length for the next switch.
+    pub fn transition_ms(&self) -> u32 {
+        self.settings
+            .transition_ms
+            .clamp(crate::transition::MIN_MS, crate::transition::MAX_MS)
     }
 
     pub fn save(&self) {

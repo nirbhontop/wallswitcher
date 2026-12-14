@@ -1,5 +1,5 @@
 use crate::resize;
-use crate::transition::{self, Kind, Outcome};
+use crate::transition::{self, Outcome};
 use crate::win32;
 use anyhow::{Context, Result};
 use image::DynamicImage;
@@ -7,17 +7,21 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-/// Compose (if needed) and set the wallpaper. With a transition, the new
-/// frame animates in over the wallpaper only (under the desktop icons) and the
-/// real switch happens once it is fully covered; otherwise the desktop flips
-/// in a single `SystemParametersInfoW` call.
-pub fn apply(path: &Path, kind: Kind, ms: u32) -> Result<()> {
+/// Compose (if needed) and set the wallpaper. The new frame opens as a circle
+/// over the wallpaper only (under the desktop icons) and the real switch
+/// happens once it is fully covered. Where the circle cannot be hosted, the
+/// desktop flips in a single `SystemParametersInfoW` call with the shell's
+/// own crossfade switched off.
+pub fn apply(path: &Path, ms: u32) -> Result<()> {
     let rect = win32::virtual_screen();
     let bmp_path = load_frame(path, rect)?;
 
-    let ok = match transition::play(&bmp_path, rect, kind, ms) {
+    let ok = match transition::play(&bmp_path, rect, ms) {
         Outcome::Applied(ok) => ok,
-        Outcome::Skipped => win32::set_wallpaper(&bmp_path),
+        Outcome::Skipped => {
+            let _no_fade = win32::NoShellFade::new();
+            win32::set_wallpaper(&bmp_path)
+        }
     };
     if !ok {
         anyhow::bail!("SystemParametersInfoW refused the wallpaper");

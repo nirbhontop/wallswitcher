@@ -4,6 +4,5 @@
   "recursive": true,
   "interval": 0,
   "last": "",
-  "transition": "circle",
   "transition_ms": 700
 }

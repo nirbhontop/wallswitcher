@@ -15,6 +15,12 @@
 //!
 //! Once the circle covers everything the real wallpaper is set underneath,
 //! the shell repaints out of sight, and the panes are removed.
+//!
+//! On Windows 11 24H2+ the shell applies a new wallpaper by creating a fresh
+//! WorkerW directly under the icon view (above the panes) and fading it in
+//! over the old one, regardless of the animation setting. The panes are put
+//! back on top of any such window for the whole swap and stay up until the
+//! old WorkerW is gone, so that fade plays entirely out of sight.
 
 use crate::win32::{self, *};
 use std::fs::File;
@@ -23,38 +29,22 @@ use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::sync::Once;
 
-/// Accepted `transition` names, for the CLI and settings.
-pub const NAMES: [&str; 2] = ["circle", "none"];
-pub const DEFAULT_NAME: &str = "circle";
 pub const DEFAULT_MS: u32 = 700;
+pub const MIN_MS: u32 = 100;
 pub const MAX_MS: u32 = 3000;
 
 /// How long the opaque panes stay up after the wallpaper call returns, while
-/// the shell repaints underneath. The shell's own crossfade is switched off
-/// for the swap; should a build fade anyway, the panes still hide it.
+/// the shell repaints underneath, when there is no old WorkerW to watch.
 const SETTLE_MS: u64 = 1000;
+/// With an old WorkerW to watch: the longest wait for the shell's fade to
+/// retire it, and the margin kept after it is gone.
+const FADE_CAP_MS: u64 = 4000;
+const FADE_MARGIN_MS: u64 = 150;
+/// Poll period while guarding the panes' z-order during the swap.
+const GUARD_MS: u32 = 2;
 /// The circle opens at this fraction of the monitor's shorter side.
 const START_RADIUS: f32 = 0.035;
 const BMP_HEADER: u64 = 54;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    /// Instant switch.
-    None,
-    /// A small circle of the new wallpaper opens in the centre of each
-    /// monitor and grows until it covers the old one.
-    Circle,
-}
-
-impl Kind {
-    /// `none`/`off` switch instantly; anything else is the circle.
-    pub fn parse(name: &str) -> Kind {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "none" | "off" => Kind::None,
-            _ => Kind::Circle,
-        }
-    }
-}
 
 pub enum Outcome {
     /// No animation host (no shell, unsupported layout): set it directly.
@@ -79,10 +69,7 @@ const CLASS: &str = "wallo_transition";
 
 /// Animate `bmp` (a ready frame from the cache, sized to `screen`) in over the
 /// current wallpaper, then make it the wallpaper.
-pub fn play(bmp: &Path, screen: Rect, kind: Kind, ms: u32) -> Outcome {
-    if kind == Kind::None || ms == 0 {
-        return Outcome::Skipped;
-    }
+pub fn play(bmp: &Path, screen: Rect, ms: u32) -> Outcome {
     unsafe {
         let Some((parent, below)) = find_host() else {
             return Outcome::Skipped;
@@ -104,7 +91,7 @@ pub fn play(bmp: &Path, screen: Rect, kind: Kind, ms: u32) -> Outcome {
         }
 
         let mut quit: Option<WPARAM> = None;
-        let dur = (ms.min(MAX_MS) as u64) * 1000;
+        let dur = (ms.clamp(MIN_MS, MAX_MS) as u64) * 1000;
         let start = win32::now_us();
         loop {
             let t = ((win32::now_us() - start) as f32 / dur as f32).min(1.0);
@@ -126,30 +113,47 @@ pub fn play(bmp: &Path, screen: Rect, kind: Kind, ms: u32) -> Outcome {
         // Explorer would otherwise play its own crossfade on top of the
         // circle; suppress it until the panes are gone.
         let no_fade = win32::NoShellFade::new();
+        // The wallpaper WorkerW showing the old image, when it is a sibling
+        // of the panes (24H2+ layout). The shell retires it once its fade to
+        // the new WorkerW has finished.
+        let worker_class = wide("WorkerW");
+        let old_bg = if below != 0 {
+            FindWindowExW(parent, 0, worker_class.as_ptr(), std::ptr::null())
+        } else {
+            0
+        };
         let path = bmp.to_path_buf();
         let worker = std::thread::spawn(move || win32::set_wallpaper(&path));
         let handle = worker.as_raw_handle() as isize;
         while !worker.is_finished() {
-            MsgWaitForMultipleObjects(1, &handle, 0, 5000, QS_ALLINPUT);
+            MsgWaitForMultipleObjects(1, &handle, 0, GUARD_MS, QS_ALLINPUT);
             pump(&mut quit);
+            keep_on_top(&panes, below);
         }
         let ok = worker.join().unwrap_or(false);
 
         if ok {
-            let until = win32::now_ms() + SETTLE_MS;
+            let start = win32::now_ms();
+            let mut gone_at: Option<u64> = None;
             loop {
                 let now = win32::now_ms();
-                if now >= until {
+                let done = if old_bg == 0 {
+                    now >= start + SETTLE_MS
+                } else {
+                    if gone_at.is_none()
+                        && (IsWindow(old_bg) == 0 || IsWindowVisible(old_bg) == 0)
+                    {
+                        gone_at = Some(now);
+                    }
+                    gone_at.is_some_and(|t| now >= t + FADE_MARGIN_MS)
+                        || now >= start + FADE_CAP_MS
+                };
+                if done {
                     break;
                 }
-                MsgWaitForMultipleObjects(
-                    0,
-                    std::ptr::null(),
-                    0,
-                    (until - now) as u32,
-                    QS_ALLINPUT,
-                );
+                MsgWaitForMultipleObjects(0, std::ptr::null(), 0, GUARD_MS, QS_ALLINPUT);
                 pump(&mut quit);
+                keep_on_top(&panes, below);
             }
         }
         drop(panes);
@@ -335,6 +339,24 @@ unsafe fn find_host() -> Option<(HWND, HWND)> {
         w = FindWindowExW(0, w, worker_class.as_ptr(), std::ptr::null());
     }
     (found != 0).then_some((found, 0))
+}
+
+/// Put each pane back directly under the icon view (or on top of the host's
+/// children) if the shell has slotted a window in above it.
+unsafe fn keep_on_top(panes: &[Pane], below: HWND) {
+    for p in panes {
+        if GetWindow(p.hwnd, GW_HWNDPREV) != below {
+            SetWindowPos(
+                p.hwnd,
+                below,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
 }
 
 /// Keep this thread's queue moving; a `WM_QUIT` is held and re-posted later so
