@@ -539,7 +539,9 @@ impl Drop for NoShellFade {
     fn drop(&mut self) {
         if self.was_on {
             unsafe {
-                SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, 1 as *mut c_void, 0);
+                // This action takes the BOOL itself in pvParam.
+                let on = std::ptr::without_provenance_mut::<c_void>(1);
+                SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, on, 0);
             }
         }
     }
