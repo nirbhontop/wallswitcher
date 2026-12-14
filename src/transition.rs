@@ -29,9 +29,9 @@ pub const DEFAULT_NAME: &str = "circle";
 pub const DEFAULT_MS: u32 = 700;
 pub const MAX_MS: u32 = 3000;
 
-/// How long the opaque panes stay up after the wallpaper call returns. The
-/// shell crossfades its own wallpaper change for roughly a second; the panes
-/// hide that, so removing them early would replay a ghost of the old image.
+/// How long the opaque panes stay up after the wallpaper call returns, while
+/// the shell repaints underneath. The shell's own crossfade is switched off
+/// for the swap; should a build fade anyway, the panes still hide it.
 const SETTLE_MS: u64 = 1000;
 /// The circle opens at this fraction of the monitor's shorter side.
 const START_RADIUS: f32 = 0.035;
@@ -123,6 +123,9 @@ pub fn play(bmp: &Path, screen: Rect, kind: Kind, ms: u32) -> Outcome {
         // Fully covered: swap the real wallpaper underneath. The call runs on
         // a worker so this thread keeps servicing the panes, whose input queue
         // the shell's thread shares while they are parented to it.
+        // Explorer would otherwise play its own crossfade on top of the
+        // circle; suppress it until the panes are gone.
+        let no_fade = win32::NoShellFade::new();
         let path = bmp.to_path_buf();
         let worker = std::thread::spawn(move || win32::set_wallpaper(&path));
         let handle = worker.as_raw_handle() as isize;
@@ -151,6 +154,7 @@ pub fn play(bmp: &Path, screen: Rect, kind: Kind, ms: u32) -> Outcome {
         }
         drop(panes);
         pump(&mut quit);
+        drop(no_fade);
         if let Some(code) = quit {
             PostQuitMessage(code as i32);
         }

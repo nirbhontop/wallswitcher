@@ -1,9 +1,9 @@
-; wallo 2.2.0 installer (Inno Setup 6/7)
+; wallo 2.2.1 installer (Inno Setup 6/7)
 ; Build: ISCC.exe installer\wallo.iss
 ; Output: installer.exe in the repository root
 
 #define AppName "wallo"
-#define AppVersion "2.2.0"
+#define AppVersion "2.2.1"
 #define AppPublisher "nirbhontop"
 #define AppURL "https://github.com/nirbhontop/wallswitcher"
 
@@ -36,7 +36,7 @@ LicenseFile=..\LICENSE
 SetupIconFile=..\assets\wallo.ico
 CloseApplications=yes
 CloseApplicationsFilter=wallo.exe
-VersionInfoVersion=2.2.0.0
+VersionInfoVersion=2.2.1.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription=wallo {#AppVersion} installer
 VersionInfoProductName={#AppName}

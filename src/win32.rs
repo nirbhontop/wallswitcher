@@ -197,6 +197,8 @@ pub const SPI_SETDESKWALLPAPER: u32 = 0x0014;
 pub const SPI_GETWORKAREA: u32 = 0x0030;
 pub const SPIF_UPDATEINIFILE: u32 = 0x01;
 pub const SPIF_SENDCHANGE: u32 = 0x02;
+pub const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+pub const SPI_SETCLIENTAREAANIMATION: u32 = 0x1043;
 
 pub const SM_CXSCREEN: i32 = 0;
 pub const SM_CYSCREEN: i32 = 1;
@@ -503,6 +505,43 @@ pub fn set_wallpaper(path: &Path) -> bool {
             w.as_ptr() as *mut c_void,
             SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
         ) != 0
+    }
+}
+
+/// Turns off the shell's own wallpaper crossfade while alive. Explorer only
+/// fades a wallpaper change when "animate controls and elements inside
+/// windows" is on; the setting is flipped for this session only (never
+/// written to the registry) and put back on drop.
+pub struct NoShellFade {
+    was_on: bool,
+}
+
+impl NoShellFade {
+    pub fn new() -> NoShellFade {
+        unsafe {
+            let mut on: i32 = 0;
+            let ok = SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                &mut on as *mut i32 as *mut c_void,
+                0,
+            ) != 0;
+            let was_on = ok && on != 0;
+            if was_on {
+                SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, std::ptr::null_mut(), 0);
+            }
+            NoShellFade { was_on }
+        }
+    }
+}
+
+impl Drop for NoShellFade {
+    fn drop(&mut self) {
+        if self.was_on {
+            unsafe {
+                SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, 1 as *mut c_void, 0);
+            }
+        }
     }
 }
 

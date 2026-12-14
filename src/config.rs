@@ -104,7 +104,7 @@ impl Ctx {
         }
     }
 
-    /// The transition for the next switch (`random` resolves per call).
+    /// The transition for the next switch.
     pub fn transition(&self) -> (crate::transition::Kind, u32) {
         (
             crate::transition::Kind::parse(&self.settings.transition),
