@@ -140,13 +140,11 @@ pub fn play(bmp: &Path, screen: Rect, ms: u32) -> Outcome {
                 let done = if old_bg == 0 {
                     now >= start + SETTLE_MS
                 } else {
-                    if gone_at.is_none()
-                        && (IsWindow(old_bg) == 0 || IsWindowVisible(old_bg) == 0)
+                    if gone_at.is_none() && (IsWindow(old_bg) == 0 || IsWindowVisible(old_bg) == 0)
                     {
                         gone_at = Some(now);
                     }
-                    gone_at.is_some_and(|t| now >= t + FADE_MARGIN_MS)
-                        || now >= start + FADE_CAP_MS
+                    gone_at.is_some_and(|t| now >= t + FADE_MARGIN_MS) || now >= start + FADE_CAP_MS
                 };
                 if done {
                     break;
