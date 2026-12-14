@@ -1,9 +1,9 @@
-; wallo 2.1.1 installer (Inno Setup 6/7)
+; wallo 2.2.0 installer (Inno Setup 6/7)
 ; Build: ISCC.exe installer\wallo.iss
 ; Output: installer.exe in the repository root
 
 #define AppName "wallo"
-#define AppVersion "2.1.1"
+#define AppVersion "2.2.0"
 #define AppPublisher "nirbhontop"
 #define AppURL "https://github.com/nirbhontop/wallswitcher"
 
@@ -36,7 +36,7 @@ LicenseFile=..\LICENSE
 SetupIconFile=..\assets\wallo.ico
 CloseApplications=yes
 CloseApplicationsFilter=wallo.exe
-VersionInfoVersion=2.1.1.0
+VersionInfoVersion=2.2.0.0
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription=wallo {#AppVersion} installer
 VersionInfoProductName={#AppName}
@@ -95,7 +95,9 @@ begin
         '  "shuffle": true,' + #13#10 +
         '  "recursive": true,' + #13#10 +
         '  "interval": 0,' + #13#10 +
-        '  "last": ""' + #13#10 +
+        '  "last": "",' + #13#10 +
+        '  "transition": "circle",' + #13#10 +
+        '  "transition_ms": 700' + #13#10 +
         '}' + #13#10;
       SaveStringToFile(SettingsPath, Json, False);
     end;
