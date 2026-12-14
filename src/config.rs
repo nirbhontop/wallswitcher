@@ -13,6 +13,20 @@ pub struct Settings {
     pub interval: u64,
     #[serde(default)]
     pub last: String,
+    /// circle or none.
+    #[serde(default = "default_transition")]
+    pub transition: String,
+    /// Animation length in milliseconds; 0 switches instantly.
+    #[serde(default = "default_transition_ms")]
+    pub transition_ms: u32,
+}
+
+fn default_transition() -> String {
+    crate::transition::DEFAULT_NAME.into()
+}
+
+fn default_transition_ms() -> u32 {
+    crate::transition::DEFAULT_MS
 }
 
 fn default_folder() -> String {
@@ -27,6 +41,8 @@ impl Default for Settings {
             recursive: false,
             interval: 0,
             last: String::new(),
+            transition: default_transition(),
+            transition_ms: default_transition_ms(),
         }
     }
 }
@@ -86,6 +102,14 @@ impl Ctx {
         } else {
             self.base.join(p)
         }
+    }
+
+    /// The transition for the next switch (`random` resolves per call).
+    pub fn transition(&self) -> (crate::transition::Kind, u32) {
+        (
+            crate::transition::Kind::parse(&self.settings.transition),
+            self.settings.transition_ms.min(crate::transition::MAX_MS),
+        )
     }
 
     pub fn save(&self) {

@@ -140,6 +140,27 @@ pub const WS_POPUP: u32 = 0x8000_0000;
 pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
 pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+pub const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
+pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+pub const WS_CHILD: u32 = 0x4000_0000;
+pub const WS_DISABLED: u32 = 0x0800_0000;
+pub const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_NOMOVE: u32 = 0x0002;
+pub const SWP_NOZORDER: u32 = 0x0004;
+pub const SWP_NOACTIVATE: u32 = 0x0010;
+pub const SWP_SHOWWINDOW: u32 = 0x0040;
+pub const SWP_NOOWNERZORDER: u32 = 0x0200;
+pub const SMTO_NORMAL: u32 = 0x0000;
+pub const QS_ALLINPUT: u32 = 0x04FF;
+pub const WM_NCHITTEST: u32 = 0x0084;
+pub const HTTRANSPARENT: LRESULT = -1;
+pub const MA_NOACTIVATE: LRESULT = 3;
+pub const LWA_ALPHA: u32 = 0x02;
+pub const SRCCOPY: u32 = 0x00CC_0020;
+pub const RGN_OR: i32 = 2;
+pub const ALTERNATE: i32 = 1;
 
 pub const ULW_ALPHA: u32 = 0x02;
 pub const AC_SRC_OVER: u8 = 0x00;
@@ -460,6 +481,18 @@ pub unsafe fn make_dib_empty(dc: HDC, w: i32, h: i32) -> Option<(HBITMAP, *mut u
     Some((bmp, bits as *mut u8))
 }
 
+/// Bottom-up 32-bpp DIB: its row order matches a BMP file on disk.
+pub unsafe fn make_dib_bottom_up(dc: HDC, w: i32, h: i32) -> Option<(HBITMAP, *mut u8)> {
+    let mut info = bitmap_info(w, h);
+    info.bmiHeader.biHeight = h;
+    let mut bits: *mut c_void = null_mut();
+    let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, 0, 0);
+    if bmp == 0 || bits.is_null() {
+        return None;
+    }
+    Some((bmp, bits as *mut u8))
+}
+
 pub fn set_wallpaper(path: &Path) -> bool {
     unsafe {
         set_wallpaper_style();
@@ -580,6 +613,44 @@ extern "system" {
     pub fn SetActiveWindow(hwnd: HWND) -> HWND;
     pub fn AllowSetForegroundWindow(pid: u32) -> i32;
     pub fn RegisterWindowMessageW(name: *const u16) -> u32;
+    pub fn FindWindowExW(parent: HWND, after: HWND, class: *const u16, title: *const u16) -> HWND;
+    pub fn SendMessageTimeoutW(
+        hwnd: HWND,
+        msg: u32,
+        wp: WPARAM,
+        lp: LPARAM,
+        flags: u32,
+        timeout: u32,
+        result: *mut usize,
+    ) -> LRESULT;
+    pub fn MapWindowPoints(from: HWND, to: HWND, pts: *mut POINT, count: u32) -> i32;
+    pub fn SetWindowPos(
+        hwnd: HWND,
+        after: HWND,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
+    pub fn MsgWaitForMultipleObjects(
+        count: u32,
+        handles: *const isize,
+        wait_all: i32,
+        ms: u32,
+        wake: u32,
+    ) -> u32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    pub fn SetLayeredWindowAttributes(hwnd: HWND, key: u32, alpha: u8, flags: u32) -> i32;
+    pub fn UpdateWindow(hwnd: HWND) -> i32;
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    pub fn DwmFlush() -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -620,6 +691,21 @@ extern "system" {
     pub fn SetTextColor(dc: HDC, color: u32) -> u32;
     pub fn TextOutW(dc: HDC, x: i32, y: i32, text: *const u16, len: i32) -> i32;
     pub fn GetStockObject(obj: i32) -> HGDIOBJ;
+    pub fn CreateRectRgn(l: i32, t: i32, r: i32, b: i32) -> HRGN;
+    pub fn CreateEllipticRgn(l: i32, t: i32, r: i32, b: i32) -> HRGN;
+    pub fn CreatePolygonRgn(pts: *const POINT, count: i32, mode: i32) -> HRGN;
+    pub fn CombineRgn(dst: HRGN, a: HRGN, b: HRGN, mode: i32) -> i32;
+    pub fn BitBlt(
+        dst: HDC,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src: HDC,
+        sx: i32,
+        sy: i32,
+        rop: u32,
+    ) -> i32;
 }
 
 #[link(name = "advapi32")]

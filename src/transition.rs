@@ -1,0 +1,388 @@
+//! Wallpaper-only switch animations.
+//!
+//! The new frame is shown in one layered child window per monitor, slotted
+//! into the shell's desktop window *underneath* the icon view. Icons, the
+//! taskbar and every app window stay on top; only the wallpaper animates.
+//!
+//! The animation is a circle: a small disc of the new wallpaper opens in the
+//! centre of each monitor and grows until it covers the old one.
+//!
+//! Cost model: each pane's pixels are read straight from the cached frame into
+//! one DIB and painted once. Every animation frame afterwards only hands the
+//! pane a new elliptic clip region, so DWM re-clips a surface it already has
+//! and nothing is repainted. The DIBs live only for the duration of the switch. Frames are paced by
+//! `DwmFlush` (vsync), so there is no busy loop and no 1 ms timer period.
+//!
+//! Once the circle covers everything the real wallpaper is set underneath,
+//! the shell repaints out of sight, and the panes are removed.
+
+use crate::win32::{self, *};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::os::windows::io::AsRawHandle;
+use std::path::Path;
+use std::sync::Once;
+
+/// Accepted `transition` names, for the CLI and settings.
+pub const NAMES: [&str; 2] = ["circle", "none"];
+pub const DEFAULT_NAME: &str = "circle";
+pub const DEFAULT_MS: u32 = 700;
+pub const MAX_MS: u32 = 3000;
+
+/// How long the opaque panes stay up after the wallpaper call returns. The
+/// shell crossfades its own wallpaper change for roughly a second; the panes
+/// hide that, so removing them early would replay a ghost of the old image.
+const SETTLE_MS: u64 = 1000;
+/// The circle opens at this fraction of the monitor's shorter side.
+const START_RADIUS: f32 = 0.035;
+const BMP_HEADER: u64 = 54;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// Instant switch.
+    None,
+    /// A small circle of the new wallpaper opens in the centre of each
+    /// monitor and grows until it covers the old one.
+    Circle,
+}
+
+impl Kind {
+    /// `none`/`off` switch instantly; anything else is the circle.
+    pub fn parse(name: &str) -> Kind {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" => Kind::None,
+            _ => Kind::Circle,
+        }
+    }
+}
+
+pub enum Outcome {
+    /// No animation host (no shell, unsupported layout): set it directly.
+    Skipped,
+    /// Animated; carries whether `SystemParametersInfoW` accepted the frame.
+    Applied(bool),
+}
+
+struct Pane {
+    hwnd: HWND,
+    w: i32,
+    h: i32,
+    /// Memory DC holding this monitor's slice; WM_PAINT blits from it.
+    mem_dc: HDC,
+    dib: HBITMAP,
+    old: HGDIOBJ,
+    shown: std::cell::Cell<bool>,
+}
+
+static REGISTER: Once = Once::new();
+const CLASS: &str = "wallo_transition";
+
+/// Animate `bmp` (a ready frame from the cache, sized to `screen`) in over the
+/// current wallpaper, then make it the wallpaper.
+pub fn play(bmp: &Path, screen: Rect, kind: Kind, ms: u32) -> Outcome {
+    if kind == Kind::None || ms == 0 {
+        return Outcome::Skipped;
+    }
+    unsafe {
+        let Some((parent, below)) = find_host() else {
+            return Outcome::Skipped;
+        };
+        REGISTER.call_once(|| {
+            register_class(CLASS, wndproc);
+        });
+
+        let mut mons = win32::monitors();
+        if mons.is_empty() {
+            mons.push(screen);
+        }
+        let mut panes = Vec::with_capacity(mons.len());
+        for m in mons {
+            match Pane::create(parent, below, bmp, screen, m) {
+                Some(p) => panes.push(p),
+                None => return Outcome::Skipped,
+            }
+        }
+
+        let mut quit: Option<WPARAM> = None;
+        let dur = (ms.min(MAX_MS) as u64) * 1000;
+        let start = win32::now_us();
+        loop {
+            let t = ((win32::now_us() - start) as f32 / dur as f32).min(1.0);
+            for p in &panes {
+                p.frame(t);
+            }
+            pump(&mut quit);
+            if t >= 1.0 {
+                break;
+            }
+            if DwmFlush() < 0 {
+                Sleep(8);
+            }
+        }
+
+        // Fully covered: swap the real wallpaper underneath. The call runs on
+        // a worker so this thread keeps servicing the panes, whose input queue
+        // the shell's thread shares while they are parented to it.
+        let path = bmp.to_path_buf();
+        let worker = std::thread::spawn(move || win32::set_wallpaper(&path));
+        let handle = worker.as_raw_handle() as isize;
+        while !worker.is_finished() {
+            MsgWaitForMultipleObjects(1, &handle, 0, 5000, QS_ALLINPUT);
+            pump(&mut quit);
+        }
+        let ok = worker.join().unwrap_or(false);
+
+        if ok {
+            let until = win32::now_ms() + SETTLE_MS;
+            loop {
+                let now = win32::now_ms();
+                if now >= until {
+                    break;
+                }
+                MsgWaitForMultipleObjects(
+                    0,
+                    std::ptr::null(),
+                    0,
+                    (until - now) as u32,
+                    QS_ALLINPUT,
+                );
+                pump(&mut quit);
+            }
+        }
+        drop(panes);
+        pump(&mut quit);
+        if let Some(code) = quit {
+            PostQuitMessage(code as i32);
+        }
+        Outcome::Applied(ok)
+    }
+}
+
+impl Pane {
+    /// One layered child per monitor, holding that monitor's slice of the
+    /// frame. Returns `None` when the shell refuses a layered child (needs the
+    /// Windows 8+ manifest) or the frame cannot be read.
+    unsafe fn create(parent: HWND, below: HWND, bmp: &Path, screen: Rect, m: Rect) -> Option<Pane> {
+        let screen_dc = GetDC(0);
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        let dib = make_dib_bottom_up(screen_dc, m.w, m.h);
+        ReleaseDC(0, screen_dc);
+        let Some((dib, bits)) = dib else {
+            DeleteDC(mem_dc);
+            return None;
+        };
+        let old = SelectObject(mem_dc, dib);
+        let mut pt = POINT { x: m.x, y: m.y };
+        MapWindowPoints(0, parent, &mut pt, 1);
+        let mut pane = Pane {
+            hwnd: 0,
+            w: m.w,
+            h: m.h,
+            mem_dc,
+            dib,
+            old,
+            shown: std::cell::Cell::new(false),
+        };
+        let len = (m.w as usize) * (m.h as usize) * 4;
+        if read_slice(bmp, screen, m, std::slice::from_raw_parts_mut(bits, len)).is_err() {
+            pane.release();
+            return None;
+        }
+
+        let class = wide(CLASS);
+        pane.hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+            class.as_ptr(),
+            std::ptr::null(),
+            WS_CHILD | WS_DISABLED | WS_CLIPSIBLINGS,
+            pt.x,
+            pt.y,
+            m.w,
+            m.h,
+            parent,
+            0,
+            hinstance(),
+            std::ptr::null_mut(),
+        );
+        if pane.hwnd == 0 {
+            pane.release();
+            return None;
+        }
+        SetWindowLongPtrW(pane.hwnd, GWLP_USERDATA, mem_dc);
+        // Invisible until the first frame; the shell's compositor owns the
+        // blend from here, so later frames are just an opacity value.
+        SetLayeredWindowAttributes(pane.hwnd, 0, 0, LWA_ALPHA);
+        SetWindowPos(
+            pane.hwnd,
+            below,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        UpdateWindow(pane.hwnd);
+        Some(pane)
+    }
+
+    unsafe fn release(&mut self) {
+        if self.hwnd != 0 {
+            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+            DestroyWindow(self.hwnd);
+            self.hwnd = 0;
+        }
+        if self.mem_dc != 0 {
+            SelectObject(self.mem_dc, self.old);
+            DeleteObject(self.dib);
+            DeleteDC(self.mem_dc);
+            self.mem_dc = 0;
+        }
+    }
+
+    unsafe fn frame(&self, t: f32) {
+        // The pane was painted in full at zero opacity; from the first frame
+        // on it is opaque and only its clip changes. The window owns each
+        // region it is given, and no redraw is requested: DWM just re-clips
+        // the surface it already has.
+        if t >= 1.0 {
+            SetWindowRgn(self.hwnd, 0, 0);
+        } else {
+            let (wf, hf) = (self.w as f32, self.h as f32);
+            let r0 = wf.min(hf) * START_RADIUS;
+            let r1 = wf.hypot(hf) / 2.0 + 2.0;
+            let r = (r0 + (r1 - r0) * ease_in_out(t)).round() as i32;
+            let (cx, cy) = (self.w / 2, self.h / 2);
+            SetWindowRgn(
+                self.hwnd,
+                CreateEllipticRgn(cx - r, cy - r, cx + r, cy + r),
+                0,
+            );
+        }
+        if !self.shown.replace(true) {
+            SetLayeredWindowAttributes(self.hwnd, 0, 255, LWA_ALPHA);
+        }
+    }
+}
+
+impl Drop for Pane {
+    fn drop(&mut self) {
+        unsafe { self.release() }
+    }
+}
+
+/// The cache BMP is bottom-up with rows of `screen.w` pixels. A bottom-up DIB
+/// of the monitor maps onto a contiguous run of file rows, so a monitor as
+/// wide as the virtual screen is one read.
+fn read_slice(bmp: &Path, screen: Rect, m: Rect, out: &mut [u8]) -> std::io::Result<()> {
+    let mut file = File::open(bmp)?;
+    let vw = screen.w as u64;
+    let vh = screen.h as i64;
+    let mx = (m.x - screen.x) as i64;
+    let my = (m.y - screen.y) as i64;
+    let first_row = vh - my - m.h as i64;
+    if mx < 0 || first_row < 0 || mx + m.w as i64 > screen.w as i64 {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let stride = vw * 4;
+    let row = m.w as usize * 4;
+    let base = BMP_HEADER + first_row as u64 * stride + mx as u64 * 4;
+    if row as u64 == stride {
+        file.seek(SeekFrom::Start(base))?;
+        return file.read_exact(out);
+    }
+    for (i, chunk) in out.chunks_exact_mut(row).enumerate() {
+        file.seek(SeekFrom::Start(base + i as u64 * stride))?;
+        file.read_exact(chunk)?;
+    }
+    Ok(())
+}
+
+/// The window that hosts the wallpaper, plus the sibling the panes must sit
+/// directly below (the icon view), or 0 to sit on top of the host's children.
+unsafe fn find_host() -> Option<(HWND, HWND)> {
+    let progman_class = wide("Progman");
+    let progman = FindWindowW(progman_class.as_ptr(), std::ptr::null());
+    if progman == 0 {
+        return None;
+    }
+    // Ask the shell to split the wallpaper into its own WorkerW (pre-24H2).
+    // Harmless where that layout no longer exists.
+    let mut result = 0usize;
+    SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &mut result);
+
+    let defview_class = wide("SHELLDLL_DefView");
+    // Windows 11 24H2+: Progman owns both the icon view and the wallpaper
+    // WorkerW as children. Slot in right under the icon view.
+    let defview = FindWindowExW(progman, 0, defview_class.as_ptr(), std::ptr::null());
+    if defview != 0 {
+        return Some((progman, defview));
+    }
+
+    // Older layout: the icon view lives in a top-level WorkerW and the
+    // wallpaper is drawn by the WorkerW right behind it.
+    let worker_class = wide("WorkerW");
+    let mut found: HWND = 0;
+    let mut w = FindWindowExW(0, 0, worker_class.as_ptr(), std::ptr::null());
+    while w != 0 {
+        if FindWindowExW(w, 0, defview_class.as_ptr(), std::ptr::null()) != 0 {
+            found = FindWindowExW(0, w, worker_class.as_ptr(), std::ptr::null());
+            break;
+        }
+        w = FindWindowExW(0, w, worker_class.as_ptr(), std::ptr::null());
+    }
+    (found != 0).then_some((found, 0))
+}
+
+/// Keep this thread's queue moving; a `WM_QUIT` is held and re-posted later so
+/// the caller's own loop still sees it.
+unsafe fn pump(quit: &mut Option<WPARAM>) {
+    let mut msg = MSG::default();
+    while PeekMessageW(&mut msg, 0, 0, 0, PM_REMOVE) != 0 {
+        if msg.message == WM_QUIT {
+            *quit = Some(msg.wParam);
+            continue;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+fn ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        let u = -2.0 * t + 2.0;
+        1.0 - u * u * u / 2.0
+    }
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => HTTRANSPARENT,
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let dc = BeginPaint(hwnd, &mut ps);
+            let src = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+            if src != 0 {
+                let r = ps.rcPaint;
+                BitBlt(
+                    dc,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    src,
+                    r.left,
+                    r.top,
+                    SRCCOPY,
+                );
+            }
+            EndPaint(hwnd, &ps);
+            0
+        }
+        WM_MOUSEACTIVATE => MA_NOACTIVATE,
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}

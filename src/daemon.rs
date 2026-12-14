@@ -145,6 +145,12 @@ fn spawn_picker(ctx: &Ctx) {
     if ctx.settings.recursive {
         cmd.arg("--recursive");
     }
+    let transition = ctx.settings.transition.trim().to_ascii_lowercase();
+    if crate::transition::NAMES.contains(&transition.as_str()) {
+        cmd.arg("--transition").arg(transition);
+    }
+    cmd.arg("--transition-ms")
+        .arg(ctx.settings.transition_ms.to_string());
     cmd.creation_flags(CREATE_NO_WINDOW);
     match cmd.spawn() {
         Ok(child) => allow_foreground(child.id()),
@@ -173,7 +179,8 @@ fn rotate(st: &mut DState) {
     let files = library::scan(&st.ctx.folder(), st.ctx.settings.recursive);
     if let Some(path) = library::next_after(&files, &st.ctx.settings.last, st.ctx.settings.shuffle)
     {
-        match wallpaper::apply(&path) {
+        let (kind, ms) = st.ctx.transition();
+        match wallpaper::apply(&path, kind, ms) {
             Ok(()) => {
                 st.ctx.settings.last = path.to_string_lossy().into_owned();
                 st.ctx.save();
