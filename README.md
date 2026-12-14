@@ -19,6 +19,8 @@ inline on GitHub; the full-quality clip is
   the centre of each monitor and grows until it covers the old one. Only the
   wallpaper animates: icons, taskbar and windows stay on top. DWM does the
   clipping, so a switch costs well under 1% CPU and ~18 MB (cached frame).
+  The circle is the only animation: Windows' own wallpaper crossfade is kept
+  out of sight, so there is no second fade after it.
 - **A gallery made for keyboards.** Cover-flow strip, momentum wheel scrolling,
   click any card, `enter` to apply. It floats centred over the desktop with
   per-pixel transparency and a baked drop shadow.
@@ -102,7 +104,7 @@ wallo --list                   print the library
 ```
 
 Options: `--folder PATH`, `--shuffle`, `--recursive`, `--interval SECONDS`,
-`--transition circle|none`, `--transition-ms MS`.
+`--transition-ms MS`.
 
 ```powershell
 wallo --set downloads\wallhaven-21j38m.jpg
@@ -155,7 +157,6 @@ See [`settings.example.json`](settings.example.json).
   "recursive": true,
   "interval": 0,
   "last": "",
-  "transition": "circle",
   "transition_ms": 700
 }
 ```
@@ -167,8 +168,7 @@ See [`settings.example.json`](settings.example.json).
 | `recursive` | Include subfolders |
 | `interval` | Daemon auto-rotate interval in seconds, 0 = off |
 | `last` | Maintained automatically for `--next` |
-| `transition` | `circle` (default) or `none` for an instant switch |
-| `transition_ms` | Circle animation length, 0 = instant (max 3000) |
+| `transition_ms` | Circle animation length in ms (100 to 3000, default 700) |
 
 ## How it works
 
@@ -197,9 +197,11 @@ wallo
    the shell's desktop window directly under the icon view, and grow an
    elliptic clip region on it, paced by `DwmFlush`.
 5. Once covered, set `WallpaperStyle=10` (`TileWallpaper=0`) and hand the BMP
-   to `SystemParametersInfoW` underneath; keep the panes up ~1 s while the
-   shell's own crossfade finishes out of sight, then remove them and trim the
-   working set.
+   to `SystemParametersInfoW` underneath. On Windows 11 24H2+ the shell
+   applies it by slotting a new WorkerW above the panes and crossfading it in
+   (whatever the animation setting says), so the panes are put back on top
+   of it for the whole swap and stay up until the old WorkerW is retired
+   (capped at 4 s). Then remove them and trim the working set.
 
 ### Gallery path
 

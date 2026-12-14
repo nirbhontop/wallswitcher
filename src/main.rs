@@ -48,10 +48,7 @@ struct Cli {
     /// Print the library and exit
     #[arg(long)]
     list: bool,
-    /// Switch animation: circle (default) or none
-    #[arg(long, value_name = "NAME", value_parser = transition::NAMES)]
-    transition: Option<String>,
-    /// Switch animation length in milliseconds (0 = instant)
+    /// Circle animation length in milliseconds
     #[arg(long, value_name = "MS")]
     transition_ms: Option<u32>,
 }
@@ -123,9 +120,6 @@ fn run(cli: Cli) -> Result<()> {
     if cli.recursive {
         ctx.settings.recursive = true;
     }
-    if let Some(name) = &cli.transition {
-        ctx.settings.transition = name.clone();
-    }
     if let Some(ms) = cli.transition_ms {
         ctx.settings.transition_ms = ms;
     }
@@ -171,8 +165,7 @@ fn run(cli: Cli) -> Result<()> {
 
 pub(crate) fn apply_path(ctx: &mut config::Ctx, path: &Path) -> Result<()> {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let (kind, ms) = ctx.transition();
-    wallpaper::apply(&abs, kind, ms)?;
+    wallpaper::apply(&abs, ctx.transition_ms())?;
     ctx.settings.last = abs.to_string_lossy().into_owned();
     ctx.save();
     Ok(())
