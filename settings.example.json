@@ -4,5 +4,10 @@
   "recursive": true,
   "interval": 0,
   "last": "",
-  "transition_ms": 700
+  "transition_ms": 700,
+  "pause_on_fullscreen": true,
+  "pause_on_maximized": true,
+  "pause_on_battery": false,
+  "video_fit": "cover",
+  "video_speed": 1.0
 }

@@ -11,6 +11,10 @@ settings.json.tmp
 /downloads/*
 !/downloads/.gitkeep
 
+# local 4K test wallpapers in docs; keep the demo clip versioned
+/docs/*.mp4
+!/docs/demo.mp4
+
 # editor / OS noise
 .vscode/
 .idea/
