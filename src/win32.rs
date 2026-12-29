@@ -136,15 +136,64 @@ pub struct MSG {
     pub lPrivate: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GUID {
+    pub data1: u32,
+    pub data2: u16,
+    pub data3: u16,
+    pub data4: [u8; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct TRACKMOUSEEVENT {
+    pub cbSize: u32,
+    pub dwFlags: u32,
+    pub hwndTrack: HWND,
+    pub dwHoverTime: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SYSTEM_POWER_STATUS {
+    pub ACLineStatus: u8,
+    pub BatteryFlag: u8,
+    pub BatteryLifePercent: u8,
+    pub SystemStatusFlag: u8,
+    pub BatteryLifeTime: u32,
+    pub BatteryFullLifeTime: u32,
+}
+
+#[repr(C)]
+pub struct POWERBROADCAST_SETTING {
+    pub PowerSetting: GUID,
+    pub DataLength: u32,
+    pub Data: [u8; 1],
+}
+
+#[repr(C)]
+pub struct COPYDATASTRUCT {
+    pub dwData: usize,
+    pub cbData: u32,
+    pub lpData: *const c_void,
+}
+
 pub const WS_POPUP: u32 = 0x8000_0000;
 pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
 pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+pub const WS_EX_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
 pub const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
 pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 pub const WS_CHILD: u32 = 0x4000_0000;
 pub const WS_DISABLED: u32 = 0x0800_0000;
 pub const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+pub const WS_OVERLAPPED: u32 = 0x0000_0000;
+pub const WS_CAPTION: u32 = 0x00C0_0000;
+pub const WS_SYSMENU: u32 = 0x0008_0000;
+pub const WS_VISIBLE: u32 = 0x1000_0000;
+pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 
 pub const SWP_NOSIZE: u32 = 0x0001;
 pub const SWP_NOMOVE: u32 = 0x0002;
@@ -152,6 +201,7 @@ pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_SHOWWINDOW: u32 = 0x0040;
 pub const SWP_NOOWNERZORDER: u32 = 0x0200;
+pub const SWP_FRAMECHANGED: u32 = 0x0020;
 pub const GW_HWNDPREV: u32 = 3;
 pub const SMTO_NORMAL: u32 = 0x0000;
 pub const QS_ALLINPUT: u32 = 0x04FF;
@@ -168,7 +218,10 @@ pub const AC_SRC_OVER: u8 = 0x00;
 pub const AC_SRC_ALPHA: u8 = 0x01;
 
 pub const GWLP_USERDATA: i32 = -21;
+pub const GWL_STYLE: i32 = -16;
+pub const GWL_EXSTYLE: i32 = -20;
 pub const SW_HIDE: i32 = 0;
+pub const SW_SHOWNOACTIVATE: i32 = 4;
 pub const SW_SHOW: i32 = 5;
 
 pub const WM_DESTROY: u32 = 0x0002;
@@ -186,8 +239,43 @@ pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
 pub const WM_RBUTTONUP: u32 = 0x0205;
 pub const WM_CONTEXTMENU: u32 = 0x007B;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_CAPTURECHANGED: u32 = 0x0215;
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
+pub const WM_COPYDATA: u32 = 0x004A;
+pub const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+pub const WM_POWERBROADCAST: u32 = 0x0218;
+pub const WM_DISPLAYCHANGE: u32 = 0x007E;
 pub const WM_APP: u32 = 0x8000;
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
+
+pub const PBT_POWERSETTINGCHANGE: u32 = 0x8013;
+pub const DEVICE_NOTIFY_WINDOW_HANDLE: u32 = 0;
+pub const NOTIFY_FOR_THIS_SESSION: u32 = 0;
+pub const WTS_SESSION_LOCK: usize = 0x7;
+pub const WTS_SESSION_UNLOCK: usize = 0x8;
+
+pub const MONITOR_DEFAULTTONEAREST: u32 = 2;
+pub const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+pub const DWMWA_CLOAKED: u32 = 14;
+pub const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+pub const DWMWCP_ROUND: i32 = 2;
+
+pub const DT_LEFT: u32 = 0x0000;
+pub const DT_CENTER: u32 = 0x0001;
+pub const DT_RIGHT: u32 = 0x0002;
+pub const DT_VCENTER: u32 = 0x0004;
+pub const DT_WORDBREAK: u32 = 0x0010;
+pub const DT_SINGLELINE: u32 = 0x0020;
+pub const DT_NOPREFIX: u32 = 0x0800;
+pub const DT_END_ELLIPSIS: u32 = 0x8000;
+
+pub const PS_SOLID: i32 = 0;
+pub const NULL_PEN: i32 = 8;
+pub const LOGPIXELSX: i32 = 88;
+pub const HALFTONE: i32 = 4;
+pub const TME_LEAVE: u32 = 2;
 
 pub const PM_REMOVE: u32 = 0x0001;
 pub const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
@@ -224,6 +312,7 @@ pub const VK_RETURN: u32 = 0x0D;
 pub const VK_ESCAPE: u32 = 0x1B;
 pub const VK_R: u32 = 0x52;
 pub const VK_F: u32 = 0x46;
+pub const VK_S: u32 = 0x53;
 
 pub const DIB_RGB_COLORS: u32 = 0;
 pub const TRANSPARENT: i32 = 1;
@@ -270,6 +359,42 @@ pub fn time_period_end() {
     unsafe {
         let _ = timeEndPeriod(1);
     }
+}
+
+/// Class name of a window as a lossy `String` (empty when unavailable).
+pub unsafe fn window_class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 64];
+    let n = GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+
+/// Checks the wallpaper-layer panes above `pane`. Returns the sibling the pane
+/// should be re-slotted directly under when a foreign window (such as a shell
+/// wallpaper WorkerW) has been inserted above it. Transition panes and other
+/// video panes belong to this layer and are skipped, so the guard never fights
+/// a running reveal. Returns `None` while the pane's place is already valid.
+pub unsafe fn safe_slot_above(pane: HWND, below: HWND, own_class: &str) -> Option<HWND> {
+    if GetWindow(pane, GW_HWNDPREV) == below {
+        return None;
+    }
+    let mut foreign = false;
+    let mut anchor = below;
+    let mut w = GetWindow(pane, GW_HWNDPREV);
+    while w != 0 && w != below {
+        let cls = window_class_name(w);
+        if cls == "wallo_transition" {
+            anchor = w;
+            break;
+        }
+        if cls != own_class {
+            foreign = true;
+        }
+        w = GetWindow(w, GW_HWNDPREV);
+    }
+    foreign.then_some(anchor)
 }
 
 pub fn now_ms() -> u64 {
@@ -669,6 +794,7 @@ extern "system" {
         result: *mut usize,
     ) -> LRESULT;
     pub fn MapWindowPoints(from: HWND, to: HWND, pts: *mut POINT, count: u32) -> i32;
+    pub fn SetParent(child: HWND, parent: HWND) -> HWND;
     pub fn SetWindowPos(
         hwnd: HWND,
         after: HWND,
@@ -685,6 +811,26 @@ extern "system" {
         ms: u32,
         wake: u32,
     ) -> u32;
+    pub fn GetClientRect(hwnd: HWND, rect: *mut RECT) -> i32;
+    pub fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> i32;
+    pub fn AdjustWindowRectEx(rect: *mut RECT, style: u32, menu: i32, ex: u32) -> i32;
+    pub fn IsZoomed(hwnd: HWND) -> i32;
+    pub fn IsIconic(hwnd: HWND) -> i32;
+    pub fn GetClassNameW(hwnd: HWND, buf: *mut u16, max: i32) -> i32;
+    pub fn MonitorFromWindow(hwnd: HWND, flags: u32) -> HMONITOR;
+    pub fn GetMonitorInfoW(hmon: HMONITOR, info: *mut MONITORINFO) -> i32;
+    pub fn SetCapture(hwnd: HWND) -> HWND;
+    pub fn ReleaseCapture() -> i32;
+    pub fn TrackMouseEvent(ev: *mut TRACKMOUSEEVENT) -> i32;
+    pub fn GetDpiForSystem() -> u32;
+    pub fn GetDpiForWindow(hwnd: HWND) -> u32;
+    pub fn RegisterPowerSettingNotification(
+        recipient: isize,
+        guid: *const GUID,
+        flags: u32,
+    ) -> isize;
+    pub fn UnregisterPowerSettingNotification(handle: isize) -> i32;
+    pub fn SetWindowTextW(hwnd: HWND, text: *const u16) -> i32;
 }
 
 #[link(name = "user32")]
@@ -696,6 +842,8 @@ extern "system" {
 #[link(name = "dwmapi")]
 extern "system" {
     pub fn DwmFlush() -> i32;
+    pub fn DwmSetWindowAttribute(hwnd: HWND, attr: u32, val: *const c_void, len: u32) -> i32;
+    pub fn DwmGetWindowAttribute(hwnd: HWND, attr: u32, val: *mut c_void, len: u32) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -751,6 +899,41 @@ extern "system" {
         sy: i32,
         rop: u32,
     ) -> i32;
+    pub fn StretchBlt(
+        dst: HDC,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src: HDC,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+        rop: u32,
+    ) -> i32;
+    pub fn SetStretchBltMode(dc: HDC, mode: i32) -> i32;
+    pub fn StretchDIBits(
+        dc: HDC,
+        x_dst: i32,
+        y_dst: i32,
+        w_dst: i32,
+        h_dst: i32,
+        x_src: i32,
+        y_src: i32,
+        w_src: i32,
+        h_src: i32,
+        bits: *const c_void,
+        info: *const BITMAPINFO,
+        usage: u32,
+        rop: u32,
+    ) -> i32;
+    pub fn DrawTextW(dc: HDC, text: *const u16, len: i32, rect: *mut RECT, format: u32) -> i32;
+    pub fn SetBkColor(dc: HDC, color: u32) -> u32;
+    pub fn CreatePen(style: i32, width: i32, color: u32) -> isize;
+    pub fn RoundRect(dc: HDC, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> i32;
+    pub fn Ellipse(dc: HDC, l: i32, t: i32, r: i32, b: i32) -> i32;
+    pub fn GetDeviceCaps(dc: HDC, index: i32) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -798,4 +981,25 @@ extern "system" {
     pub fn QueryPerformanceFrequency(out: *mut i64) -> i32;
     pub fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> isize;
     pub fn CloseHandle(handle: isize) -> i32;
+    pub fn GetSystemPowerStatus(status: *mut SYSTEM_POWER_STATUS) -> i32;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    pub fn SHQueryUserNotificationState(state: *mut u32) -> i32;
+}
+
+pub const QUNS_RUNNING_D3D_FULL_SCREEN: u32 = 3;
+pub const QUNS_PRESENTATION_MODE: u32 = 4;
+
+#[link(name = "wtsapi32")]
+extern "system" {
+    pub fn WTSRegisterSessionNotification(hwnd: HWND, flags: u32) -> i32;
+    pub fn WTSUnRegisterSessionNotification(hwnd: HWND) -> i32;
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    pub fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
+    pub fn CoUninitialize();
 }
