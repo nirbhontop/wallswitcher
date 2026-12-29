@@ -1261,15 +1261,13 @@ fn out_dims(fit: VideoFit, sw: u32, sh: u32, mons: &[Rect]) -> (u32, u32) {
     }
 }
 
-unsafe fn pump_thread_messages() {
-    let mut msg: MSG = std::mem::zeroed();
-    while PeekMessageW(&mut msg, 0, 0, 0, PM_REMOVE) != 0 {
-        if msg.message == WM_QUIT {
-            continue;
-        }
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
+/// Pumps only the player's own windows (host + panes). The panes are children
+/// of the shell's Progman window, so this thread shares Explorer's input
+/// queue; peeking the whole queue here would swallow Explorer's messages such
+/// as Alt+Tab.
+unsafe fn pump_thread_messages(host_hwnd: HWND, player: &Player) {
+    win32::pump_window(host_hwnd);
+    player.pump_messages();
 }
 
 fn class_name(hwnd: HWND) -> String {
@@ -1621,6 +1619,17 @@ impl Player {
         }
     }
 
+    unsafe fn pump_messages(&self) {
+        match self {
+            Player::Cpu(c) => {
+                for p in &c.panes {
+                    win32::pump_window(p.hwnd);
+                }
+            }
+            Player::Gpu(g) => g.pump_messages(),
+        }
+    }
+
     unsafe fn keep_on_top(&self) {
         match self {
             Player::Cpu(c) => {
@@ -1771,7 +1780,7 @@ fn engine_thread(
                 if restart {
                     break PlayExit::Restart;
                 }
-                pump_thread_messages();
+                pump_thread_messages(host.hwnd, &player);
                 if (*host.state).rebuild || !player.alive() {
                     break PlayExit::Restart;
                 }
@@ -1828,7 +1837,7 @@ fn engine_thread(
                     if stop || restart {
                         break;
                     }
-                    pump_thread_messages();
+                    pump_thread_messages(host.hwnd, &player);
                     if (*host.state).rebuild || !player.alive() {
                         restart = true;
                         break;

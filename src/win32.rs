@@ -361,6 +361,22 @@ pub fn time_period_end() {
     }
 }
 
+/// Pumps messages addressed to one window only. Windows parented across
+/// processes share the shell's input queue, so `PeekMessageW(hwnd = 0)` there
+/// could pull Explorer-owned messages (Alt+Tab, hotkeys, tray input) into this
+/// thread instead of letting the shell handle them.
+pub unsafe fn pump_window(hwnd: HWND) {
+    use std::mem::zeroed;
+    let mut msg: MSG = zeroed();
+    while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
+        if msg.message == WM_QUIT {
+            continue;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
 /// Class name of a window as a lossy `String` (empty when unavailable).
 pub unsafe fn window_class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; 64];
@@ -369,6 +385,20 @@ pub unsafe fn window_class_name(hwnd: HWND) -> String {
         return String::new();
     }
     String::from_utf16_lossy(&buf[..n as usize])
+}
+
+/// Drops any lingering input-queue attachment to the window's owning thread.
+/// Cross-thread `SetParent` children attach queues implicitly; once they are
+/// gone, a long-lived message loop must not stay attached to the shell's queue.
+pub unsafe fn detach_input_queue(hwnd: HWND) {
+    if hwnd == 0 {
+        return;
+    }
+    let current = GetCurrentThreadId();
+    let target = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+    if target != 0 && target != current {
+        let _ = AttachThreadInput(current, target, 0);
+    }
 }
 
 /// Checks the wallpaper-layer panes above `pane`. Returns the sibling the pane

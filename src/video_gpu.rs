@@ -729,6 +729,16 @@ impl GpuVideo {
         Ok(())
     }
 
+    /// Pumps messages for this player's panes without touching the shared
+    /// shell input queue.
+    pub fn pump_messages(&self) {
+        for pane in &self.panes {
+            unsafe {
+                win32::pump_window(pane.hwnd);
+            }
+        }
+    }
+
     pub fn alive(&self) -> bool {
         !self.panes.is_empty() && self.panes.iter().all(|p| unsafe { IsWindow(p.hwnd) != 0 })
     }

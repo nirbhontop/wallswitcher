@@ -84,7 +84,7 @@ impl Stage {
     }
 
     pub fn pump(&mut self) {
-        unsafe { pump(&mut self.quit) }
+        unsafe { pump_panes(&self.panes, &mut self.quit) }
     }
 
     /// Keep the panes above the shell while waiting for `done` to turn true.
@@ -100,7 +100,7 @@ impl Stage {
             }
             unsafe {
                 MsgWaitForMultipleObjects(0, std::ptr::null(), 0, GUARD_MS, QS_ALLINPUT);
-                pump(&mut self.quit);
+                pump_panes(&self.panes, &mut self.quit);
                 keep_on_top(&self.panes, self.below);
             }
         }
@@ -127,7 +127,7 @@ impl Stage {
             let handle = worker.as_raw_handle() as isize;
             while !worker.is_finished() {
                 MsgWaitForMultipleObjects(1, &handle, 0, GUARD_MS, QS_ALLINPUT);
-                pump(&mut self.quit);
+                pump_panes(&self.panes, &mut self.quit);
                 keep_on_top(&self.panes, self.below);
             }
             let ok = worker.join().unwrap_or(false);
@@ -152,7 +152,7 @@ impl Stage {
                         break;
                     }
                     MsgWaitForMultipleObjects(0, std::ptr::null(), 0, GUARD_MS, QS_ALLINPUT);
-                    pump(&mut self.quit);
+                    pump_panes(&self.panes, &mut self.quit);
                     keep_on_top(&self.panes, self.below);
                 }
             }
@@ -188,7 +188,11 @@ where
         for m in mons {
             match Pane::create(parent, below, bmp, screen, m) {
                 Some(p) => panes.push(p),
-                None => return Outcome::Skipped,
+                None => {
+                    drop(panes);
+                    win32::detach_input_queue(parent);
+                    return Outcome::Skipped;
+                }
             }
         }
         let mut stage = Stage {
@@ -219,10 +223,14 @@ where
         let ok = on_cover(&mut stage);
 
         let Stage {
-            panes, mut quit, ..
+            parent,
+            panes,
+            mut quit,
+            ..
         } = stage;
         drop(panes);
-        pump(&mut quit);
+        win32::detach_input_queue(parent);
+        pump_panes(&[], &mut quit);
         if let Some(code) = quit {
             PostQuitMessage(code as i32);
         }
@@ -428,17 +436,16 @@ unsafe fn keep_on_top(panes: &[Pane], below: HWND) {
     }
 }
 
-/// Keep this thread's queue moving; a `WM_QUIT` is held and re-posted later so
-/// the caller's own loop still sees it.
-unsafe fn pump(quit: &mut Option<WPARAM>) {
+/// Pump only this stage's panes, never the full thread queue: panes are
+/// children of the shell's Progman window and share Explorer's input queue, so
+/// a broad PeekMessage here would steal Alt+Tab and other shell input.
+unsafe fn pump_panes(panes: &[Pane], quit: &mut Option<WPARAM>) {
+    for p in panes {
+        win32::pump_window(p.hwnd);
+    }
     let mut msg = MSG::default();
-    while PeekMessageW(&mut msg, 0, 0, 0, PM_REMOVE) != 0 {
-        if msg.message == WM_QUIT {
-            *quit = Some(msg.wParam);
-            continue;
-        }
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    while PeekMessageW(&mut msg, 0, WM_QUIT, WM_QUIT, PM_REMOVE) != 0 {
+        *quit = Some(msg.wParam);
     }
 }
 
