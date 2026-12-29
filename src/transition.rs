@@ -67,9 +67,111 @@ struct Pane {
 static REGISTER: Once = Once::new();
 const CLASS: &str = "wallo_transition";
 
+/// The running circle animation: the desktop host, the panes that carry the
+/// reveal, and the message queue they share while they are on screen.
+pub struct Stage {
+    parent: HWND,
+    below: HWND,
+    panes: Vec<Pane>,
+    quit: Option<WPARAM>,
+}
+
+impl Stage {
+    /// WindowHandle the next pane should be slotted under so it stays beneath
+    /// the reveal (or under the icon view when there is no reveal).
+    pub fn below_pane(&self) -> HWND {
+        self.panes.first().map(|p| p.hwnd).unwrap_or(self.below)
+    }
+
+    pub fn pump(&mut self) {
+        unsafe { pump(&mut self.quit) }
+    }
+
+    /// Keep the panes above the shell while waiting for `done` to turn true.
+    /// Returns false when `timeout_ms` elapsed first.
+    pub fn wait_until(&mut self, timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
+        let start = win32::now_ms();
+        loop {
+            if done() {
+                return true;
+            }
+            if win32::now_ms().saturating_sub(start) >= timeout_ms {
+                return done();
+            }
+            unsafe {
+                MsgWaitForMultipleObjects(0, std::ptr::null(), 0, GUARD_MS, QS_ALLINPUT);
+                pump(&mut self.quit);
+                keep_on_top(&self.panes, self.below);
+            }
+        }
+    }
+
+    /// Swap the real wallpaper underneath while the panes cover the desktop.
+    /// The call runs on a worker so this thread keeps servicing the panes,
+    /// whose input queue the shell's thread shares while they are parented to
+    /// it. Explorer's own crossfade is suppressed until the panes are gone.
+    pub fn set_wallpaper(&mut self, bmp: &Path) -> bool {
+        unsafe {
+            let _no_fade = win32::NoShellFade::new();
+            // The wallpaper WorkerW showing the old image, when it is a
+            // sibling of the panes (24H2+ layout). The shell retires it once
+            // its fade to the new WorkerW has finished.
+            let worker_class = wide("WorkerW");
+            let old_bg = if self.below != 0 {
+                FindWindowExW(self.parent, 0, worker_class.as_ptr(), std::ptr::null())
+            } else {
+                0
+            };
+            let path = bmp.to_path_buf();
+            let worker = std::thread::spawn(move || win32::set_wallpaper(&path));
+            let handle = worker.as_raw_handle() as isize;
+            while !worker.is_finished() {
+                MsgWaitForMultipleObjects(1, &handle, 0, GUARD_MS, QS_ALLINPUT);
+                pump(&mut self.quit);
+                keep_on_top(&self.panes, self.below);
+            }
+            let ok = worker.join().unwrap_or(false);
+
+            if ok {
+                let start = win32::now_ms();
+                let mut gone_at: Option<u64> = None;
+                loop {
+                    let now = win32::now_ms();
+                    let done = if old_bg == 0 {
+                        now >= start + SETTLE_MS
+                    } else {
+                        if gone_at.is_none()
+                            && (IsWindow(old_bg) == 0 || IsWindowVisible(old_bg) == 0)
+                        {
+                            gone_at = Some(now);
+                        }
+                        gone_at.is_some_and(|t| now >= t + FADE_MARGIN_MS)
+                            || now >= start + FADE_CAP_MS
+                    };
+                    if done {
+                        break;
+                    }
+                    MsgWaitForMultipleObjects(0, std::ptr::null(), 0, GUARD_MS, QS_ALLINPUT);
+                    pump(&mut self.quit);
+                    keep_on_top(&self.panes, self.below);
+                }
+            }
+            ok
+        }
+    }
+}
+
 /// Animate `bmp` (a ready frame from the cache, sized to `screen`) in over the
-/// current wallpaper, then make it the wallpaper.
-pub fn play(bmp: &Path, screen: Rect, ms: u32) -> Outcome {
+/// current wallpaper. `on_start` runs right before the first animation frame,
+/// so expensive next-wallpaper setup (such as opening the video player) can
+/// overlap the reveal. Once the circle covers the desktop, `on_cover` runs with
+/// the panes still on top; whatever it leaves underneath is what shows when
+/// the circle is removed.
+pub fn play_cover<S, F>(bmp: &Path, screen: Rect, ms: u32, on_start: S, on_cover: F) -> Outcome
+where
+    S: FnOnce(&mut Stage),
+    F: FnOnce(&mut Stage) -> bool,
+{
     unsafe {
         let Some((parent, below)) = find_host() else {
             return Outcome::Skipped;
@@ -89,16 +191,23 @@ pub fn play(bmp: &Path, screen: Rect, ms: u32) -> Outcome {
                 None => return Outcome::Skipped,
             }
         }
+        let mut stage = Stage {
+            parent,
+            below,
+            panes,
+            quit: None,
+        };
+        on_start(&mut stage);
 
-        let mut quit: Option<WPARAM> = None;
         let dur = (ms.clamp(MIN_MS, MAX_MS) as u64) * 1000;
         let start = win32::now_us();
         loop {
             let t = ((win32::now_us() - start) as f32 / dur as f32).min(1.0);
-            for p in &panes {
+            for p in &stage.panes {
                 p.frame(t);
             }
-            pump(&mut quit);
+            stage.pump();
+            keep_on_top(&stage.panes, stage.below);
             if t >= 1.0 {
                 break;
             }
@@ -107,61 +216,23 @@ pub fn play(bmp: &Path, screen: Rect, ms: u32) -> Outcome {
             }
         }
 
-        // Fully covered: swap the real wallpaper underneath. The call runs on
-        // a worker so this thread keeps servicing the panes, whose input queue
-        // the shell's thread shares while they are parented to it.
-        // Explorer would otherwise play its own crossfade on top of the
-        // circle; suppress it until the panes are gone.
-        let no_fade = win32::NoShellFade::new();
-        // The wallpaper WorkerW showing the old image, when it is a sibling
-        // of the panes (24H2+ layout). The shell retires it once its fade to
-        // the new WorkerW has finished.
-        let worker_class = wide("WorkerW");
-        let old_bg = if below != 0 {
-            FindWindowExW(parent, 0, worker_class.as_ptr(), std::ptr::null())
-        } else {
-            0
-        };
-        let path = bmp.to_path_buf();
-        let worker = std::thread::spawn(move || win32::set_wallpaper(&path));
-        let handle = worker.as_raw_handle() as isize;
-        while !worker.is_finished() {
-            MsgWaitForMultipleObjects(1, &handle, 0, GUARD_MS, QS_ALLINPUT);
-            pump(&mut quit);
-            keep_on_top(&panes, below);
-        }
-        let ok = worker.join().unwrap_or(false);
+        let ok = on_cover(&mut stage);
 
-        if ok {
-            let start = win32::now_ms();
-            let mut gone_at: Option<u64> = None;
-            loop {
-                let now = win32::now_ms();
-                let done = if old_bg == 0 {
-                    now >= start + SETTLE_MS
-                } else {
-                    if gone_at.is_none() && (IsWindow(old_bg) == 0 || IsWindowVisible(old_bg) == 0)
-                    {
-                        gone_at = Some(now);
-                    }
-                    gone_at.is_some_and(|t| now >= t + FADE_MARGIN_MS) || now >= start + FADE_CAP_MS
-                };
-                if done {
-                    break;
-                }
-                MsgWaitForMultipleObjects(0, std::ptr::null(), 0, GUARD_MS, QS_ALLINPUT);
-                pump(&mut quit);
-                keep_on_top(&panes, below);
-            }
-        }
+        let Stage {
+            panes, mut quit, ..
+        } = stage;
         drop(panes);
         pump(&mut quit);
-        drop(no_fade);
         if let Some(code) = quit {
             PostQuitMessage(code as i32);
         }
         Outcome::Applied(ok)
     }
+}
+
+/// Animate `bmp` in over the current wallpaper and make it the wallpaper.
+pub fn play(bmp: &Path, screen: Rect, ms: u32) -> Outcome {
+    play_cover(bmp, screen, ms, |_| {}, |stage| stage.set_wallpaper(bmp))
 }
 
 impl Pane {
@@ -305,7 +376,7 @@ fn read_slice(bmp: &Path, screen: Rect, m: Rect, out: &mut [u8]) -> std::io::Res
 
 /// The window that hosts the wallpaper, plus the sibling the panes must sit
 /// directly below (the icon view), or 0 to sit on top of the host's children.
-unsafe fn find_host() -> Option<(HWND, HWND)> {
+pub(crate) unsafe fn find_host() -> Option<(HWND, HWND)> {
     let progman_class = wide("Progman");
     let progman = FindWindowW(progman_class.as_ptr(), std::ptr::null());
     if progman == 0 {
