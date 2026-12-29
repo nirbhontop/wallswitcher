@@ -5,11 +5,11 @@
 Native Rust. No Python, no Tk, no runtime. wallo sets the actual Windows desktop
 wallpaper through `SystemParametersInfoW` and gets out of the way.
 
-![wallo demo](docs/demo.gif)
+![wallo demo](assets/detail/demo.gif)
 
 *25-second demo: 4K video wallpapers, the cover-flow gallery and the circle
 switch. The GIF plays inline on GitHub; the full-quality clip with audio is
-[docs/demo.mp4](docs/demo.mp4).*
+[assets/detail/demo.mp4](assets/detail/demo.mp4).*
 
 ![wallo gallery](docs/preview.png)
 
@@ -335,7 +335,7 @@ Stale generations are pruned on startup. A crash log lands in
 
 ```text
 src/          current Rust implementation
-assets/       app icon, manifest and Windows resource script
+assets/       app icon, manifest, Windows resource script and demo media
 installer/    Inno Setup script and sample wallpapers
 docs/         screenshots and release notes
 downloads/    default portable library (contents not versioned)

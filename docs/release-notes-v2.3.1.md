@@ -16,8 +16,8 @@ Fixes Alt+Tab while a video wallpaper is playing, plus a fresh README demo.
   swallow Explorer's task-switcher input. The player and transition pumps now
   retrieve messages only for their own windows, and the transition explicitly
   detaches the input queue after its panes are destroyed.
-- **New README demo.** `docs/demo.gif` and `docs/demo.mp4` now show 4K video
-  wallpapers, the cover-flow gallery and the circle switch.
+- **New README demo.** `assets/detail/demo.gif` and `assets/detail/demo.mp4`
+  now show 4K video wallpapers, the cover-flow gallery and the circle switch.
 
 ## Build
 
