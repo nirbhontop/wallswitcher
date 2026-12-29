@@ -1,4 +1,4 @@
-//! Low-memory cover-fill resampler.
+//! Low-memory resampler.
 //!
 //! `image::imageops::resize` builds a full-width `f32` RGBA intermediate: for a
 //! 4K source that is ~70 MB on top of the decoded image. This resampler does a
@@ -8,11 +8,17 @@
 
 use rayon::prelude::*;
 
-/// Output channel order.
+/// Source and destination channel order.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Order {
+    /// RGBA in, RGBA out, alpha kept.
     Rgba,
+    /// RGBA in, BGRA out, alpha kept.
     Bgra,
+    /// BGRA in, RGBA out, alpha forced opaque.
+    RgbaFromBgra,
+    /// BGRA in, BGRA out, alpha forced opaque.
+    BgraFromBgra,
 }
 
 /// Per-output-pixel filter taps along one axis.
@@ -67,9 +73,118 @@ impl Taps {
     }
 }
 
+/// Scale a `dw × dh` window of the source into the destination rectangle at
+/// `(dx, dy)` inside a `dst_stride`-wide buffer. `scale_x`/`scale_y` are
+/// dst/src; `off_x`/`off_y` shift the source sampling window in scaled pixels.
+#[allow(clippy::too_many_arguments)]
+fn scale_into(
+    src: &[u8],
+    sw: usize,
+    sh: usize,
+    ch: usize,
+    dw: usize,
+    dh: usize,
+    scale_x: f32,
+    scale_y: f32,
+    off_x: f32,
+    off_y: f32,
+    dst: &mut [u8],
+    dst_stride: usize,
+    dx: usize,
+    dy: usize,
+    order: Order,
+) {
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 || ch == 0 {
+        return;
+    }
+    let htaps = Taps::new(sw, dw, scale_x, off_x);
+    let vtaps = Taps::new(sh, dh, scale_y, off_y);
+
+    // Horizontal pass, only over the source rows the vertical taps touch.
+    let row0 = vtaps.start[0];
+    let row1 = (0..dh)
+        .map(|i| vtaps.start[i] + vtaps.count[i])
+        .max()
+        .unwrap_or(sh)
+        .min(sh);
+    let mid_stride = dw * ch;
+    let mut mid = vec![0u8; (row1 - row0) * mid_stride];
+    mid.par_chunks_mut(mid_stride)
+        .enumerate()
+        .for_each(|(r, out)| {
+            let line = &src[(row0 + r) * sw * ch..(row0 + r + 1) * sw * ch];
+            let mut acc = [0f32; 4];
+            for x in 0..dw {
+                let (s, w) = htaps.get(x);
+                acc[..ch].iter_mut().for_each(|a| *a = 0.0);
+                for (k, wk) in w.iter().enumerate() {
+                    let p = &line[(s + k) * ch..(s + k) * ch + ch];
+                    for c in 0..ch {
+                        acc[c] += p[c] as f32 * wk;
+                    }
+                }
+                if ch == 3 {
+                    acc[3] = 255.0;
+                }
+                for c in 0..ch {
+                    out[x * ch + c] = (acc[c] + 0.5).clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    // Vertical pass straight into the destination rows.
+    dst.par_chunks_mut(dst_stride)
+        .skip(dy)
+        .take(dh)
+        .enumerate()
+        .for_each(|(y, out)| {
+            let (s, w) = vtaps.get(y);
+            for x in 0..dw {
+                let mut acc = [0f32; 4];
+                for (k, wk) in w.iter().enumerate() {
+                    let i = (s + k - row0) * mid_stride + x * ch;
+                    for c in 0..ch {
+                        acc[c] += mid[i + c] as f32 * wk;
+                    }
+                }
+                if ch == 3 {
+                    acc[3] = 255.0;
+                }
+                let px = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u8;
+                let o = &mut out[(dx + x) * 4..(dx + x) * 4 + 4];
+                match order {
+                    Order::Rgba => {
+                        o[0] = px(acc[0]);
+                        o[1] = px(acc[1]);
+                        o[2] = px(acc[2]);
+                        o[3] = px(acc[3]);
+                    }
+                    Order::Bgra => {
+                        o[0] = px(acc[2]);
+                        o[1] = px(acc[1]);
+                        o[2] = px(acc[0]);
+                        o[3] = px(acc[3]);
+                    }
+                    Order::RgbaFromBgra => {
+                        o[0] = px(acc[2]);
+                        o[1] = px(acc[1]);
+                        o[2] = px(acc[0]);
+                        o[3] = 255;
+                    }
+                    Order::BgraFromBgra => {
+                        o[0] = px(acc[0]);
+                        o[1] = px(acc[1]);
+                        o[2] = px(acc[2]);
+                        o[3] = 255;
+                    }
+                }
+            }
+        });
+}
+
 /// Scale `src` (`ch` = 3 for RGB or 4 for RGBA, tightly packed) to cover
 /// `tw`×`th`, centre-crop, and write 4-byte pixels into `dst`, whose rows are
-/// `dst_stride` bytes apart. RGB sources get opaque alpha.
+/// `dst_stride` bytes apart.
 #[allow(clippy::too_many_arguments)]
 pub fn cover_into(
     src: &[u8],
@@ -90,71 +205,59 @@ pub fn cover_into(
     let nh = ((sh as f32 * scale).ceil() as usize).max(th);
     let ox = ((nw - tw) / 2) as f32;
     let oy = ((nh - th) / 2) as f32;
-    let htaps = Taps::new(sw, tw, scale, ox);
-    let vtaps = Taps::new(sh, th, scale, oy);
+    scale_into(
+        src, sw, sh, ch, tw, th, scale, scale, ox, oy, dst, dst_stride, 0, 0, order,
+    );
+}
 
-    // Horizontal pass, only over the source rows the vertical taps touch.
-    let row0 = vtaps.start[0];
-    let row1 = (0..th)
-        .map(|i| vtaps.start[i] + vtaps.count[i])
-        .max()
-        .unwrap_or(sh)
-        .min(sh);
-    let mid_stride = tw * ch;
-    let mut mid = vec![0u8; (row1 - row0) * mid_stride];
-    mid.par_chunks_mut(mid_stride)
-        .enumerate()
-        .for_each(|(r, out)| {
-            let line = &src[(row0 + r) * sw * ch..(row0 + r + 1) * sw * ch];
-            let mut acc = [0f32; 4];
-            for x in 0..tw {
-                let (s, w) = htaps.get(x);
-                acc[..ch].iter_mut().for_each(|a| *a = 0.0);
-                for (k, wk) in w.iter().enumerate() {
-                    let p = &line[(s + k) * ch..(s + k) * ch + ch];
-                    for c in 0..ch {
-                        acc[c] += p[c] as f32 * wk;
-                    }
-                }
-                for c in 0..ch {
-                    out[x * ch + c] = (acc[c] + 0.5).clamp(0.0, 255.0) as u8;
-                }
-            }
-        });
+/// Scale `src` to fit inside `tw`×`th` keeping its aspect ratio, centred.
+/// The caller is responsible for clearing the surrounding area.
+#[allow(clippy::too_many_arguments)]
+pub fn contain_into(
+    src: &[u8],
+    sw: usize,
+    sh: usize,
+    ch: usize,
+    tw: usize,
+    th: usize,
+    dst: &mut [u8],
+    dst_stride: usize,
+    order: Order,
+) {
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 {
+        return;
+    }
+    let scale = (tw as f32 / sw as f32).min(th as f32 / sh as f32);
+    let fw = ((sw as f32 * scale).round() as usize).clamp(1, tw);
+    let fh = ((sh as f32 * scale).round() as usize).clamp(1, th);
+    let dx = (tw - fw) / 2;
+    let dy = (th - fh) / 2;
+    scale_into(
+        src, sw, sh, ch, fw, fh, scale, scale, 0.0, 0.0, dst, dst_stride, dx, dy, order,
+    );
+}
 
-    // Vertical pass straight into the destination rows.
-    dst.par_chunks_mut(dst_stride)
-        .take(th)
-        .enumerate()
-        .for_each(|(y, out)| {
-            let (s, w) = vtaps.get(y);
-            for x in 0..tw {
-                let mut acc = [0f32; 4];
-                for (k, wk) in w.iter().enumerate() {
-                    let i = (s + k - row0) * mid_stride + x * ch;
-                    for c in 0..ch {
-                        acc[c] += mid[i + c] as f32 * wk;
-                    }
-                }
-                if ch == 3 {
-                    acc[3] = 255.0;
-                }
-                let px = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u8;
-                let o = &mut out[x * 4..x * 4 + 4];
-                match order {
-                    Order::Rgba => {
-                        o[0] = px(acc[0]);
-                        o[2] = px(acc[2]);
-                    }
-                    Order::Bgra => {
-                        o[0] = px(acc[2]);
-                        o[2] = px(acc[0]);
-                    }
-                }
-                o[1] = px(acc[1]);
-                o[3] = px(acc[3]);
-            }
-        });
+/// Scale `src` to exactly `tw`×`th`, ignoring the source aspect ratio.
+#[allow(clippy::too_many_arguments)]
+pub fn stretch_into(
+    src: &[u8],
+    sw: usize,
+    sh: usize,
+    ch: usize,
+    tw: usize,
+    th: usize,
+    dst: &mut [u8],
+    dst_stride: usize,
+    order: Order,
+) {
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 {
+        return;
+    }
+    let sx = tw as f32 / sw as f32;
+    let sy = th as f32 / sh as f32;
+    scale_into(
+        src, sw, sh, ch, tw, th, sx, sy, 0.0, 0.0, dst, dst_stride, 0, 0, order,
+    );
 }
 
 /// Decoded pixels in the cheapest layout `cover_into` accepts, without
