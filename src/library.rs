@@ -3,7 +3,10 @@ use rand::thread_rng;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const EXTS: &[&str] = &["jpg", "jpeg", "png", "bmp", "webp", "gif"];
+pub const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "bmp", "webp", "gif"];
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "mpg", "mpeg",
+];
 
 pub fn scan(folder: &Path, recursive: bool) -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -39,7 +42,7 @@ fn walk(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) {
                     walk(&path, true, out);
                 }
             }
-            Ok(ft) if ft.is_file() && is_image(&path) => {
+            Ok(ft) if ft.is_file() && is_supported(&path) => {
                 out.push(path);
             }
             _ => {}
@@ -47,10 +50,21 @@ fn walk(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn is_image(path: &Path) -> bool {
+fn ext_lower(path: &Path) -> Option<String> {
     path.extension()
         .and_then(|e| e.to_str())
-        .map(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
+        .map(|e| e.to_ascii_lowercase())
+}
+
+pub fn is_video(path: &Path) -> bool {
+    ext_lower(path)
+        .map(|e| VIDEO_EXTS.contains(&e.as_str()))
+        .unwrap_or(false)
+}
+
+fn is_supported(path: &Path) -> bool {
+    ext_lower(path)
+        .map(|e| IMAGE_EXTS.contains(&e.as_str()) || VIDEO_EXTS.contains(&e.as_str()))
         .unwrap_or(false)
 }
 
