@@ -78,7 +78,8 @@ pub fn run(ctx: Ctx) -> Result<()> {
     // One background warmer: bakes the full-screen frame of whatever card is
     // centred, so applying it later never waits on a decode.
     let (warm_tx, warm_rx) = mpsc::channel::<PathBuf>();
-    if !crate::wallpaper::frame_cached(&items[sel].path) {
+    let warm_fit = ctx.settings.video_fit;
+    if !crate::wallpaper::cached_any(&items[sel].path, warm_fit) {
         let _ = warm_tx.send(items[sel].path.clone());
     }
     std::thread::spawn(move || {
@@ -95,12 +96,12 @@ pub fn run(ctx: Ctx) -> Result<()> {
             while let Ok(next) = warm_rx.try_recv() {
                 path = next;
             }
-            if crate::wallpaper::frame_cached(&path) {
+            if crate::wallpaper::cached_any(&path, warm_fit) {
                 continue;
             }
             let _ = pool.install(|| {
                 win32::lower_thread_priority();
-                crate::wallpaper::prepare(&path)
+                crate::wallpaper::prepare_any(&path, warm_fit)
             });
         }
     });
@@ -616,6 +617,7 @@ unsafe fn handle_key(hwnd: HWND, vk: u32) {
             }
             st.closing = true;
         }
+        VK_S => crate::daemon::spawn_settings(),
         _ => {}
     }
 }
@@ -732,7 +734,7 @@ unsafe fn tick(hwnd: HWND, st: &mut State) -> bool {
             let path = &st.items[idx as usize].path;
             // Only bake frames that do not exist yet; cached wallpapers cost
             // nothing to apply, so scrolling must not trigger decode bursts.
-            if !crate::wallpaper::frame_cached(path) {
+            if !crate::wallpaper::cached_any(path, st.ctx.settings.video_fit) {
                 let _ = st.warm_tx.send(path.clone());
             }
         }

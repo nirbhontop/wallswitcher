@@ -97,7 +97,20 @@ fn decode(path: &Path, tw: u32, th: u32) -> anyhow::Result<Thumb> {
         }
     }
 
-    let (src, w, h, ch) = crate::resize::packed(image::open(path)?);
+    let video = crate::video::is_video(path);
+    let (src, w, h, ch, order) = if video {
+        let (pixels, vw, vh) = crate::video::first_frame_rgb(path)?;
+        (
+            pixels,
+            vw as usize,
+            vh as usize,
+            4,
+            crate::resize::Order::RgbaFromBgra,
+        )
+    } else {
+        let (src, w, h, ch) = crate::resize::packed(image::open(path)?);
+        (src, w, h, ch, crate::resize::Order::Rgba)
+    };
     let mut pixels = vec![0u8; tw as usize * th as usize * 4];
     crate::resize::cover_into(
         &src,
@@ -108,9 +121,12 @@ fn decode(path: &Path, tw: u32, th: u32) -> anyhow::Result<Thumb> {
         th as usize,
         &mut pixels,
         tw as usize * 4,
-        crate::resize::Order::Rgba,
+        order,
     );
     drop(src);
+    if video {
+        draw_play_badge(&mut pixels, tw, th);
+    }
     let sprite = bake(&pixels, tw, th);
 
     if let Some(file) = key {
@@ -195,6 +211,63 @@ fn sd_round(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
         (qx * qx + qy * qy).sqrt() - r
     } else {
         qx.max(qy) - r
+    }
+}
+
+/// Stamp a small play glyph on video cards before the sprite is baked.
+fn draw_play_badge(px: &mut [u8], w: u32, h: u32) {
+    let hf = h as f32;
+    let r = (hf * 0.055).clamp(16.0, 28.0);
+    let m = 22.0;
+    let cx = m + r;
+    let cy = hf - m - r;
+    // Play triangle: top-left, bottom-left, right tip.
+    let ax = cx - r * 0.26;
+    let ay0 = cy - r * 0.42;
+    let ay1 = cy + r * 0.42;
+    let bx = cx + r * 0.38;
+    let x0 = (cx - r - 1.0).floor().max(0.0) as usize;
+    let x1 = ((cx + r + 1.0).ceil() as usize).min(w as usize);
+    let y0 = (cy - r - 1.0).floor().max(0.0) as usize;
+    let y1 = ((cy + r + 1.0).ceil() as usize).min(h as usize);
+
+    let _ = w;
+    let ab = (ay1 - ay0).max(0.001);
+    let bc = ((bx - ax).powi(2) + (ay1 - cy).powi(2)).sqrt().max(0.001);
+    let ca = ((bx - ax).powi(2) + (cy - ay0).powi(2)).sqrt().max(0.001);
+
+    let blend = |px: &mut [u8], i: usize, r: f32, g: f32, b: f32, a: f32| {
+        if a <= 0.0 {
+            return;
+        }
+        let ia = 1.0 - a;
+        px[i] = (r * a + px[i] as f32 * ia).clamp(0.0, 255.0) as u8;
+        px[i + 1] = (g * a + px[i + 1] as f32 * ia).clamp(0.0, 255.0) as u8;
+        px[i + 2] = (b * a + px[i + 2] as f32 * ia).clamp(0.0, 255.0) as u8;
+        px[i + 3] = (255.0 * a + px[i + 3] as f32 * ia).clamp(0.0, 255.0) as u8;
+    };
+
+    for y in y0..y1 {
+        let fy = y as f32 + 0.5;
+        for x in x0..x1 {
+            let fx = x as f32 + 0.5;
+            let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
+            let cov = (r - d + 0.5).clamp(0.0, 1.0);
+            if cov <= 0.0 {
+                continue;
+            }
+            let i = (y * w as usize + x) * 4;
+            blend(px, i, 0.0, 0.0, 0.0, 0.55 * cov);
+
+            // Signed distances to the triangle edges, negative inside.
+            let e_ab = -(ay1 - ay0) * (fx - ax);
+            let e_bc = (bx - ax) * (fy - ay1) - (cy - ay1) * (fx - ax);
+            let e_ca = (ax - bx) * (fy - cy) - (ay0 - cy) * (fx - bx);
+            let t_cov = (0.5 - (e_ab / ab).max(e_bc / bc).max(e_ca / ca)).clamp(0.0, 1.0);
+            if t_cov > 0.0 {
+                blend(px, i, 255.0, 255.0, 255.0, t_cov);
+            }
+        }
     }
 }
 

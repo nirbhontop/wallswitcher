@@ -49,6 +49,31 @@ pub fn frame_cached(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Video-aware prewarm check used by the gallery: a video is baked when its
+/// first-frame canvas exists.
+pub fn cached_any(path: &Path, fit: crate::config::VideoFit) -> bool {
+    if crate::library::is_video(path) {
+        crate::video::first_frame_cached(path, win32::virtual_screen(), fit)
+    } else {
+        frame_cached(path)
+    }
+}
+
+/// Video-aware prewarm: decode the first frame into the frame cache.
+pub fn prepare_any(path: &Path, fit: crate::config::VideoFit) -> Result<()> {
+    if crate::library::is_video(path) {
+        let _ = crate::video::first_frame_bmp(path, win32::virtual_screen(), fit)?;
+        Ok(())
+    } else {
+        prepare(path)
+    }
+}
+
+/// Decode (or reuse the cached) virtual-screen frame of a static image.
+pub(crate) fn prepare_frame(path: &Path, rect: win32::Rect) -> Result<PathBuf> {
+    load_frame(path, rect)
+}
+
 /// The frame name hashes source path, mtime, length, and screen rect, so a file
 /// of the expected size is current — no need to read the pixels back.
 fn frame_ready(bmp: &Path, rect: win32::Rect) -> bool {
@@ -134,7 +159,7 @@ fn frame_path(path: &Path, rect: win32::Rect) -> Result<PathBuf> {
 
 /// Stream the canvas out bottom-up behind a 54-byte header, through a small
 /// buffered writer instead of a second full-size copy.
-fn write_bmp(bgra: &[u8], w: u32, h: u32, path: &Path) -> std::io::Result<()> {
+pub(crate) fn write_bmp(bgra: &[u8], w: u32, h: u32, path: &Path) -> std::io::Result<()> {
     use std::io::Write;
     let stride = w as usize * 4;
     let data_len = (stride * h as usize) as u32;
