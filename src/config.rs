@@ -1,7 +1,20 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Serialize, Deserialize)]
+/// How a video fills each monitor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoFit {
+    /// Fill the monitor, cropping the overflow (no black bars).
+    #[default]
+    Cover,
+    /// Show the whole frame, letterboxed on black.
+    Contain,
+    /// Fill the monitor exactly, ignoring the source aspect ratio.
+    Stretch,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "default_folder")]
     pub folder: String,
@@ -16,6 +29,21 @@ pub struct Settings {
     /// Circle animation length in milliseconds.
     #[serde(default = "default_transition_ms")]
     pub transition_ms: u32,
+    /// Pause video wallpapers while a fullscreen app owns the foreground.
+    #[serde(default = "default_true")]
+    pub pause_on_fullscreen: bool,
+    /// Pause video wallpapers while a maximized window owns the foreground.
+    #[serde(default = "default_true")]
+    pub pause_on_maximized: bool,
+    /// Pause video wallpapers while running on battery power.
+    #[serde(default)]
+    pub pause_on_battery: bool,
+    /// Video fill mode.
+    #[serde(default)]
+    pub video_fit: VideoFit,
+    /// Video playback speed multiplier (0.25x to 4x).
+    #[serde(default = "default_speed")]
+    pub video_speed: f32,
 }
 
 fn default_transition_ms() -> u32 {
@@ -24,6 +52,14 @@ fn default_transition_ms() -> u32 {
 
 fn default_folder() -> String {
     "downloads".into()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_speed() -> f32 {
+    1.0
 }
 
 impl Default for Settings {
@@ -35,6 +71,11 @@ impl Default for Settings {
             interval: 0,
             last: String::new(),
             transition_ms: default_transition_ms(),
+            pause_on_fullscreen: true,
+            pause_on_maximized: true,
+            pause_on_battery: false,
+            video_fit: VideoFit::Cover,
+            video_speed: 1.0,
         }
     }
 }
@@ -75,16 +116,29 @@ impl Ctx {
             None => (cwd.join("settings.json"), cwd.clone()),
         };
 
+        Ctx::at(path, base)
+    }
+
+    fn at(path: PathBuf, base: PathBuf) -> Ctx {
         let settings = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
             .unwrap_or_default();
-
         Ctx {
             settings,
             settings_path: path,
             base,
         }
+    }
+
+    /// Re-read settings.json in place. Falls back to the current values when
+    /// the file is missing or mid-write.
+    pub fn reload(&self) -> Ctx {
+        let mut next = Ctx::at(self.settings_path.clone(), self.base.clone());
+        if !self.settings_path.exists() {
+            next.settings = self.settings.clone();
+        }
+        next
     }
 
     pub fn folder(&self) -> PathBuf {
