@@ -7,8 +7,8 @@ wallpaper through `SystemParametersInfoW` and gets out of the way.
 
 ![wallo demo](docs/demo.gif)
 
-*24-second demo: open the gallery with `ctrl+alt+g`, browse, apply. The GIF plays
-inline on GitHub; the full-quality clip is
+*25-second demo: 4K video wallpapers, the cover-flow gallery and the circle
+switch. The GIF plays inline on GitHub; the full-quality clip with audio is
 [docs/demo.mp4](docs/demo.mp4).*
 
 ![wallo gallery](docs/preview.png)
@@ -58,7 +58,7 @@ it. Per-user install (no UAC), Start Menu entry, optional desktop icon, optional
 startup daemon, and two sample wallpapers so the first launch has something to
 show.
 
-**Portable** — grab `wallo-v2.3.0-windows-x64.zip` from Releases, extract
+**Portable** — grab `wallo-v2.3.1-windows-x64.zip` from Releases, extract
 anywhere, and run `wallo.exe`. Keep `settings.json` next to the exe if you want
 portable state.
 
