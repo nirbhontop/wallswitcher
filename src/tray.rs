@@ -24,6 +24,7 @@ pub const MENU_GALLERY: usize = 1;
 pub const MENU_NEXT: usize = 2;
 pub const MENU_FOLDER: usize = 3;
 pub const MENU_QUIT: usize = 4;
+pub const MENU_SETTINGS: usize = 5;
 
 const NIM_ADD: u32 = 0;
 const NIM_DELETE: u32 = 2;
@@ -127,10 +128,12 @@ pub fn menu(hwnd: HWND) -> usize {
         }
         let gallery = wide("Open gallery");
         let next = wide("Next wallpaper");
+        let settings = wide("Settings…");
         let open_folder = wide("Open wallpaper folder");
         let quit = wide("Quit wallo");
         AppendMenuW(menu, MF_STRING, MENU_GALLERY, gallery.as_ptr());
         AppendMenuW(menu, MF_STRING, MENU_NEXT, next.as_ptr());
+        AppendMenuW(menu, MF_STRING, MENU_SETTINGS, settings.as_ptr());
         AppendMenuW(menu, MF_STRING, MENU_FOLDER, open_folder.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         AppendMenuW(menu, MF_STRING, MENU_QUIT, quit.as_ptr());

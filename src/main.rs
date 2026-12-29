@@ -5,9 +5,12 @@ mod daemon;
 mod library;
 mod picker;
 mod resize;
+mod settings_ui;
 mod thumb;
 mod transition;
 mod tray;
+mod video;
+mod video_gpu;
 mod wallpaper;
 mod win32;
 
@@ -21,13 +24,13 @@ struct Cli {
     /// Wallpaper folder (default from settings.json)
     #[arg(long)]
     folder: Option<PathBuf>,
-    /// Set one specific image and exit
+    /// Set one specific image or video and exit
     #[arg(long, value_name = "FILE")]
     set: Option<PathBuf>,
-    /// Apply a random image and exit
+    /// Apply a random wallpaper and exit
     #[arg(long)]
     random: bool,
-    /// Apply the next image after the last one and exit
+    /// Apply the next wallpaper after the last one and exit
     #[arg(long)]
     next: bool,
     /// Stay resident: ctrl+alt+g toggles the gallery
@@ -36,6 +39,9 @@ struct Cli {
     /// Open the gallery once and exit
     #[arg(long)]
     gallery: bool,
+    /// Open the settings window and exit
+    #[arg(long)]
+    settings: bool,
     /// Auto-rotate interval in seconds (daemon only, 0 = off)
     #[arg(long)]
     interval: Option<u64>,
@@ -51,6 +57,9 @@ struct Cli {
     /// Circle animation length in milliseconds
     #[arg(long, value_name = "MS")]
     transition_ms: Option<u32>,
+    /// Internal: start the daemon and apply this file immediately
+    #[arg(long, value_name = "FILE", hide = true)]
+    apply: Option<PathBuf>,
 }
 
 fn main() {
@@ -124,6 +133,14 @@ fn run(cli: Cli) -> Result<()> {
         ctx.settings.transition_ms = ms;
     }
 
+    if cli.settings {
+        return settings_ui::run(ctx);
+    }
+
+    if let Some(file) = &cli.apply {
+        return daemon::run(ctx, false, Some(file.clone()));
+    }
+
     if cli.list {
         let files = library::scan(&ctx.folder(), ctx.settings.recursive);
         for file in files {
@@ -137,7 +154,7 @@ fn run(cli: Cli) -> Result<()> {
     }
 
     if cli.daemon {
-        return daemon::run(ctx, false);
+        return daemon::run(ctx, false, None);
     }
 
     if cli.gallery {
@@ -146,7 +163,7 @@ fn run(cli: Cli) -> Result<()> {
 
     let files = library::scan(&ctx.folder(), ctx.settings.recursive);
     if files.is_empty() {
-        bail!("no images found in {}", ctx.folder().display());
+        bail!("no wallpapers found in {}", ctx.folder().display());
     }
 
     if cli.random {
@@ -160,11 +177,20 @@ fn run(cli: Cli) -> Result<()> {
         return apply_path(&mut ctx, &path);
     }
 
-    daemon::run(ctx, true)
+    daemon::run(ctx, true, None)
 }
 
+/// Apply a wallpaper from the CLI or gallery. When the resident daemon is up
+/// it owns every switch (and every video); without it static wallpapers are
+/// set in-process and videos launch a detached daemon that plays them.
 pub(crate) fn apply_path(ctx: &mut config::Ctx, path: &Path) -> Result<()> {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    if daemon::is_running() {
+        return daemon::send_apply(&abs);
+    }
+    if library::is_video(&abs) {
+        return daemon::spawn_apply(&abs);
+    }
     wallpaper::apply(&abs, ctx.transition_ms())?;
     ctx.settings.last = abs.to_string_lossy().into_owned();
     ctx.save();
