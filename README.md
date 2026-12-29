@@ -5,7 +5,9 @@
 Native Rust. No Python, no Tk, no runtime. wallo sets the actual Windows desktop
 wallpaper through `SystemParametersInfoW` and gets out of the way.
 
-![wallo demo](assets/detail/demo.gif)
+## Demo
+
+![wallo demo — animated GIF](assets/detail/demo.gif)
 
 *25-second demo: 4K video wallpapers, the cover-flow gallery and the circle
 switch. The GIF plays inline on GitHub; the full-quality clip with audio is
